@@ -12,9 +12,9 @@
 //  - 候选布局：stacked 是 Nova 的词块树（翻页打开的列表竖排）；linear 是列表模式，打字时不显示树，直接显示
 //    横排的候选列表，数字键直接选（Rime 选项 list_mode）。style/candidate_list_layout。
 //  - 每页候选数：menu/page_size。Rime 只在编译方案时读它，所以写进用户目录的 nova_settings.yaml
-//    （nova.schema.yaml 用 __patch 引用），要重新加载设置才生效。
+//    （nova.schema.yaml 用 __patch 引用），面板里改完停一秒自动重新加载设置。
 //  - 大写锁定时单按 Shift 关大写、切中文（nova-macos#27，NovaCapsShift.swift）。默认关。
-//  以上切换马上生效（每页候选数除外），都记在 UserDefaults，和 NovaOptions 其他选择一样。
+//  以上切换马上生效，都记在 UserDefaults，和 NovaOptions 其他选择一样。
 //  「始终展开当前词的备选」是 Rime 选项 expand_alts（lua/nova_sentences.lua），和其他开关一起在 NovaOptions.all 里设。
 //
 
@@ -174,7 +174,9 @@ struct NovaPanelSection: View {
   @State private var layout = NovaOptions.candidateListLayout
     ?? ((NSApp.squirrelAppDelegate.panel?.configLinear ?? false) ? NovaOptions.linearLayout : NovaOptions.stackedLayout)
   @State private var pageSize = NovaOptions.pageSize ?? NovaOptions.rimePageSize
-  @State private var pageSizeChanged = false
+  // 每页候选数要 Rime 重新编译方案才生效：停手一会儿后自动重新加载，连按几下只加载一次。
+  @State private var pageSizeReload: DispatchWorkItem?
+  @State private var pageSizeApplied = false
   @State private var expandAlts = NovaOptions.expandAlts
 
   var body: some View {
@@ -227,21 +229,23 @@ struct NovaPanelSection: View {
           set: {
             pageSize = $0
             NovaOptions.pageSize = $0
-            pageSizeChanged = true
+            pageSizeApplied = false
+            pageSizeReload?.cancel()
+            let work = DispatchWorkItem {
+              NSApp.squirrelAppDelegate.deploy()
+              pageSizeApplied = true
+            }
+            pageSizeReload = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.reloadDelay, execute: work)
           }), in: NovaOptions.pageSizes) {
           Text("\(pageSize)").monospacedDigit().frame(width: 20, alignment: .trailing)
         }
         .fixedSize()
-        if pageSizeChanged {
-          Button("重新加载设置") {
-            NSApp.squirrelAppDelegate.deploy()
-            pageSizeChanged = false
-          }
+        if pageSizeApplied {
+          Text("已生效").font(.callout).foregroundColor(.secondary)
         }
       }
-      note(pageSizeChanged
-           ? "点「重新加载设置」后生效。"
-           : "候选列表每页几项（横排时就是打字时那一行），= / - 或 PageUp / PageDown 按这个数翻页。词块的备选每页固定 6 个，不受影响。")
+      note("候选列表每页几项（横排时就是打字时那一行），= / - 或 PageUp / PageDown 按这个数翻页。词块的备选每页固定 6 个，不受影响。")
       Toggle("始终展开当前词的备选", isOn: Binding(
         get: { expandAlts },
         set: {
@@ -254,6 +258,8 @@ struct NovaPanelSection: View {
            : "打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab。关着时只在拿不准的词下面列出备选。")
     }
   }
+
+  private static let reloadDelay: TimeInterval = 1
 
   private func note(_ text: String) -> some View {
     Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
