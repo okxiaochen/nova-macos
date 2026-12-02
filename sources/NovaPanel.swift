@@ -66,9 +66,14 @@ final class NovaPanel: NSPanel {
   private var previewUpward = false
 #endif
 
+  // 以下是 yaml 里的值；设置里改过的以设置为准（NovaOptions，见 NovaFrontendOptions.swift）。
   private(set) var inlinePreedit = false
   private(set) var inlineCandidate = false
-  var linear: Bool { style.linear }
+  private(set) var configLinear = false
+  private(set) var configShowLetters = true
+
+  var linear: Bool { NovaOptions.candidateListLayout.map { $0 == NovaOptions.linearLayout } ?? configLinear }
+  var showLetters: Bool { NovaOptions.showLetters ?? configShowLetters }
 
   private static let statusDuration: TimeInterval = 1.2
   private static let caretGap: CGFloat = 2
@@ -107,9 +112,10 @@ final class NovaPanel: NSPanel {
   // 字体、字号、颜色、形状都在主题里（NovaThemes），这里只读和主题无关的几项。
   func load(config: SquirrelConfig) {
     var style = NovaStyle(theme: NovaThemes.current(dark: NovaThemes.systemDark))
-    style.linear = config.getString("style/candidate_list_layout") == "linear"
     style.showShare = config.getBool("style/show_share") ?? false
     self.style = style
+    configLinear = config.getString("style/candidate_list_layout") == NovaOptions.linearLayout
+    configShowLetters = config.getBool("style/show_letters") ?? true
     inlinePreedit = config.getBool("style/inline_preedit") ?? false
     inlineCandidate = config.getBool("style/inline_candidate") ?? false
     statusType = config.getString("style/status_message_type") ?? "mix"
@@ -272,6 +278,9 @@ private extension NovaPanel {
     if theme !== style.theme {
       style.theme = theme
     }
+    // 布局和字母行在设置里改了马上生效，每次画都按当前的设置。
+    style.linear = linear
+    style.hideLetters = !showLetters
     let anchor = currentAnchor(screen: screen)
     let layout = NovaLayout(content: content, style: style, maxWidth: anchor.maxWidth, upward: anchor.upward)
     view.layoutResult = layout

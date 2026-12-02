@@ -132,6 +132,8 @@ struct NovaStyle {
   var linear = false
   // 是否在词和备选下面显示词频比例，对应 style/show_share。
   var showShare = false
+  // 有词块或候选时不画字母行，对应 style/show_letters 取反，见 nova_ui.h 的 hide_letters。
+  var hideLetters = false
 
   private(set) var font = NSFont.systemFont(ofSize: 15)
   private(set) var labelFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
@@ -159,6 +161,7 @@ struct NovaStyle {
     var style = NovaUIStyle()
     style.linear = linear ? 1 : 0
     style.show_share = showShare ? 1 : 0
+    style.hide_letters = hideLetters ? 1 : 0
     theme.fill(&style)
     return style
   }

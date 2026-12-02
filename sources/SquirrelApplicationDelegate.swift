@@ -34,6 +34,8 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, UNUser
 
   func deploy() {
     print("Start maintenance...")
+    // 设置面板里的每页候选数写在 nova_settings.yaml，重新编译方案前先和设置对齐。
+    NovaOptions.writeRimeSettings()
     self.shutdownRime()
     self.startRime(fullCheck: true)
     self.loadSettings()

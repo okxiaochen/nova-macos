@@ -50,7 +50,7 @@ struct Rect {
 
 struct Style {
   double size;
-  bool linear, show_share;
+  bool linear, show_share, hide_letters;
   // 主题里的形状，NovaUIStyle 里为 0 的取默认值（见 MakeStyle）。
   double card_radius, chip_radius, edge, chip_padding, column_gap, row_height, chip_height;
   double RowHeight() const { return std::ceil(size * row_height); }
@@ -62,7 +62,7 @@ struct Style {
 
 Style MakeStyle(const NovaUIStyle& in) {
   auto pick = [](double value, double fallback) { return value > 0 ? value : fallback; };
-  return {in.font_size, in.linear != 0, in.show_share != 0,
+  return {in.font_size, in.linear != 0, in.show_share != 0, in.hide_letters != 0,
           pick(in.card_radius, kCornerRadius), pick(in.chip_radius, kChipRadius), pick(in.edge, kEdge),
           pick(in.chip_padding, kChipPadding), pick(in.column_gap, kColumnGap), pick(in.row_height, 1.5),
           pick(in.chip_height, 1.6)};
@@ -103,16 +103,19 @@ class Layout {
     const bool letters_only = content.block_count == 0 && content.candidate_count == 0 && content.letters &&
                               *content.letters && !(content.preedit && *content.preedit);
     card_ = content.block_count == 0 && !letters_only;
-    AddPreedit(content);
+    // 设置里关了字母行（style.hide_letters）：有词块或候选时不画字母行和 preedit 行，只留词块树和备选列表。
+    // 只打了一个字母、状态消息这些面板上只有这一行的情况照旧画，不然面板是空的，看不到打了什么。
+    const bool echo = !s_.hide_letters || (content.block_count == 0 && content.candidate_count == 0);
+    if (echo) AddPreedit(content);
     if (letters_only) {
       AddLetters(content);
     } else if (content.block_count == 0) {
       AddCandidates(content, max_width);
     } else {
       // 字母行贴着输入的文字：面板在下方时放最上面，在上方时放最下面。
-      if (!upward_) AddLetters(content);
+      if (!upward_ && echo) AddLetters(content);
       AddTree(content, max_width);
-      if (upward_) AddLetters(content);
+      if (upward_ && echo) AddLetters(content);
     }
     width_ = std::ceil(right_) + s_.edge;
     height_ = std::ceil(bottom_) + s_.edge;

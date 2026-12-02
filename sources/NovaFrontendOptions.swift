@@ -2,11 +2,18 @@
 //  NovaFrontendOptions.swift
 //  Squirrel
 //
-//  设置面板「选项」里由前端自己处理、不是 Rime 选项的开关，都默认关：
-//  - 内嵌候选（nova-macos#26）：首选直接显示在输入框里，代替全角空格占位。等于 squirrel.yaml / nova.schema.yaml
-//    的 style/inline_candidate，面板里没动过时照旧按 yaml，动过以后按面板。切换马上生效，不用重新加载设置。
-//  - 大写锁定时单按 Shift 关大写、切中文（nova-macos#27，NovaCapsShift.swift）。
-//  都记在 UserDefaults，和 NovaOptions 其他选择一样。
+//  设置面板里由前端自己处理、不是 Rime 开关的选项。yaml 里有对应项的，面板里没动过时照旧按 yaml，
+//  动过以后按面板（值为 nil 表示没动过）：
+//  - 内嵌候选（nova-macos#26）：首选直接显示在输入框里，代替全角空格占位。style/inline_candidate。
+//  - 内联预编辑：拼音直接写进输入框。style/inline_preedit，默认关（输入框里只留全角空格占位）。
+//    app_options 里按应用设的 inline / no_inline 照旧优先。
+//  - 字母行：有词块或候选时面板里画不画拼音字母行。style/show_letters，默认画。
+//  - 候选布局：普通候选列表竖排（stacked）还是横排（linear）。style/candidate_list_layout。
+//  - 每页候选数：menu/page_size。Rime 只在编译方案时读它，所以写进用户目录的 nova_settings.yaml
+//    （nova.schema.yaml 用 __patch 引用），要重新加载设置才生效。
+//  - 大写锁定时单按 Shift 关大写、切中文（nova-macos#27，NovaCapsShift.swift）。默认关。
+//  以上切换马上生效（每页候选数除外），都记在 UserDefaults，和 NovaOptions 其他选择一样。
+//  「始终展开当前词的备选」是 Rime 选项 expand_alts（lua/nova_sentences.lua），和其他开关一起在 NovaOptions.all 里设。
 //
 
 import AppKit
@@ -14,31 +21,139 @@ import SwiftUI
 
 extension NovaOptions {
   private static let inlineCandidateKey = "NovaInlineCandidate"
+  private static let inlinePreeditKey = "NovaInlinePreedit"
+  private static let showLettersKey = "NovaShowLetters"
+  private static let candidateListLayoutKey = "NovaCandidateListLayout"
+  private static let pageSizeKey = "NovaPageSize"
   private static let capsShiftKey = "NovaCapsShiftToChinese"
+
+  // style/candidate_list_layout 的两个值。
+  static let stackedLayout = "stacked"
+  static let linearLayout = "linear"
+  // 每页候选数的范围：数字键 1–9 选候选，超过 9 个就有选不到的。
+  static let pageSizes = 1...9
+  // Rime 选项名，和 lua/nova_sentences.lua 的 EXPAND_OPTION 一致。
+  static let expandAltsOption = "expand_alts"
+  // 用户目录里设置面板写的 Rime 补丁，nova.schema.yaml 的 __patch 引用它（nova_settings:/patch?）。
+  static let rimeSettingsFile = "nova_settings.yaml"
+
+  private static func storedBool(_ key: String) -> Bool? {
+    UserDefaults.standard.object(forKey: key) == nil ? nil : UserDefaults.standard.bool(forKey: key)
+  }
+
+  private static func store(_ value: Any?, _ key: String) {
+    if let value {
+      UserDefaults.standard.set(value, forKey: key)
+    } else {
+      UserDefaults.standard.removeObject(forKey: key)
+    }
+    NotificationCenter.default.post(name: changed, object: nil)
+  }
 
   // nil：面板里没设过，按 yaml 的 style/inline_candidate。
   static var inlineCandidate: Bool? {
-    get { UserDefaults.standard.object(forKey: inlineCandidateKey) == nil ? nil : UserDefaults.standard.bool(forKey: inlineCandidateKey) }
-    set {
-      UserDefaults.standard.set(newValue, forKey: inlineCandidateKey)
-      NotificationCenter.default.post(name: changed, object: nil)
+    get { storedBool(inlineCandidateKey) }
+    set { store(newValue, inlineCandidateKey) }
+  }
+
+  // nil：按 yaml 的 style/inline_preedit。
+  static var inlinePreedit: Bool? {
+    get { storedBool(inlinePreeditKey) }
+    set { store(newValue, inlinePreeditKey) }
+  }
+
+  // nil：按 yaml 的 style/show_letters。
+  static var showLetters: Bool? {
+    get { storedBool(showLettersKey) }
+    set { store(newValue, showLettersKey) }
+  }
+
+  // nil：按 yaml 的 style/candidate_list_layout。只认 stackedLayout、linearLayout。
+  static var candidateListLayout: String? {
+    get {
+      let value = UserDefaults.standard.string(forKey: candidateListLayoutKey)
+      return value == stackedLayout || value == linearLayout ? value : nil
     }
+    set { store(newValue, candidateListLayoutKey) }
+  }
+
+  // nil：按方案里的 menu/page_size（default.yaml 是 5，nova.custom.yaml 可以改）。
+  static var pageSize: Int? {
+    get {
+      guard UserDefaults.standard.object(forKey: pageSizeKey) != nil else { return nil }
+      return min(max(UserDefaults.standard.integer(forKey: pageSizeKey), pageSizes.lowerBound), pageSizes.upperBound)
+    }
+    set {
+      UserDefaults.standard.set(newValue.map { min(max($0, pageSizes.lowerBound), pageSizes.upperBound) }, forKey: pageSizeKey)
+      writeRimeSettings()
+    }
+  }
+
+  // 方案编译好的 menu/page_size，也就是现在实际的每页候选数。
+  static var rimePageSize: Int {
+    let config = SquirrelConfig()
+    defer { config.close() }
+    guard config.open(schemaID: "nova", baseConfig: nil), let value = config.getDouble("menu/page_size") else { return 5 }
+    return Int(value)
+  }
+
+  static var expandAlts: Bool {
+    get { toggle(expandAltsOption) }
+    set { setToggle(expandAltsOption, newValue) }
   }
 
   static var capsShiftToChinese: Bool {
     get { UserDefaults.standard.bool(forKey: capsShiftKey) }
     set { UserDefaults.standard.set(newValue, forKey: capsShiftKey) }
   }
+
+  // 把要 Rime 编译方案时才读的选项写进 nova_settings.yaml。面板里没设过的项不写，都没设过就删掉文件，
+  // 回到 default.yaml / nova.custom.yaml 的值。重新加载设置（deploy）之前也调一次，文件被删了能补回来。
+  // 返回文件是否变了：变了要重新加载设置才生效。
+  @discardableResult
+  static func writeRimeSettings() -> Bool {
+    let url = SquirrelApp.userDir.appending(component: rimeSettingsFile)
+    var patch = [String]()
+    if let pageSize { patch.append("  menu/page_size: \(pageSize)") }
+    let text: String? = patch.isEmpty ? nil : """
+      # 由 Nova 设置面板生成，改设置时会整个重写，不要手改。想自己改方案请写 nova.custom.yaml。
+      patch:
+      \(patch.joined(separator: "\n"))
+
+      """
+    let old = try? String(contentsOf: url, encoding: .utf8)
+    guard old != text else { return false }
+    do {
+      if let text {
+        try text.write(to: url, atomically: true, encoding: .utf8)
+      } else {
+        try FileManager.default.removeItem(at: url)
+      }
+    } catch {
+      print("nova settings: cannot write \(url.path): \(error)")
+    }
+    return true
+  }
 }
 
 struct NovaFrontendSection: View {
   @State private var inlineCandidate = NovaOptions.inlineCandidate
     ?? (NSApp.squirrelAppDelegate.panel?.inlineCandidate ?? false)
+  @State private var inlinePreedit = NovaOptions.inlinePreedit
+    ?? (NSApp.squirrelAppDelegate.panel?.inlinePreedit ?? false)
   @State private var capsShift = NovaOptions.capsShiftToChinese
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("输入框与按键").font(.headline)
+      Toggle("拼音直接在输入框内联显示", isOn: Binding(
+        get: { inlinePreedit },
+        set: {
+          inlinePreedit = $0
+          NovaOptions.inlinePreedit = $0
+        }))
+      Text("关着时输入框里只留一个全角空格占位，按键和整句都在面板里。有的应用不支持内联预编辑，打开后显示异常，就关掉。终端等应用按应用单独设置，不受这项影响。")
+        .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
       Toggle("内嵌候选：首选直接显示在输入框里（代替全角空格占位）", isOn: Binding(
         get: { inlineCandidate },
         set: {
@@ -52,5 +167,81 @@ struct NovaFrontendSection: View {
           NovaOptions.capsShiftToChinese = $0
         }))
     }
+  }
+}
+
+// 外观页里和候选面板布局有关的选项。onChange：面板选项变了，外观页据此重画预览。
+struct NovaPanelSection: View {
+  var onChange: () -> Void = {}
+  @State private var showLetters = NovaOptions.showLetters
+    ?? (NSApp.squirrelAppDelegate.panel?.configShowLetters ?? true)
+  @State private var layout = NovaOptions.candidateListLayout
+    ?? ((NSApp.squirrelAppDelegate.panel?.configLinear ?? false) ? NovaOptions.linearLayout : NovaOptions.stackedLayout)
+  @State private var pageSize = NovaOptions.pageSize ?? NovaOptions.rimePageSize
+  @State private var pageSizeChanged = false
+  @State private var expandAlts = NovaOptions.expandAlts
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("候选面板").font(.headline)
+      Toggle("在候选面板中显示拼音字母行", isOn: Binding(
+        get: { showLetters },
+        set: {
+          showLetters = $0
+          NovaOptions.showLetters = $0
+          onChange()
+        }))
+      note("关掉后面板只有词块和备选，不再和输入框里的拼音重复；只打了一个字母时仍然显示，面板不会空着。")
+      HStack {
+        Text("候选布局").frame(width: 90, alignment: .leading)
+        Picker("", selection: Binding(
+          get: { layout },
+          set: {
+            layout = $0
+            NovaOptions.candidateListLayout = $0
+            onChange()
+          })) {
+          Text("堆叠").tag(NovaOptions.stackedLayout)
+          Text("横排").tag(NovaOptions.linearLayout)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 160)
+      }
+      note("翻页时出现的候选列表一项一行（堆叠），或排成一行（横排，放不下时折行）。词块和它的备选不受影响。")
+      HStack {
+        Text("每页候选数").frame(width: 90, alignment: .leading)
+        Stepper(value: Binding(
+          get: { pageSize },
+          set: {
+            pageSize = $0
+            NovaOptions.pageSize = $0
+            pageSizeChanged = true
+          }), in: NovaOptions.pageSizes) {
+          Text("\(pageSize)").monospacedDigit().frame(width: 20, alignment: .trailing)
+        }
+        .fixedSize()
+        if pageSizeChanged {
+          Button("重新加载设置") {
+            NSApp.squirrelAppDelegate.deploy()
+            pageSizeChanged = false
+          }
+        }
+      }
+      note(pageSizeChanged
+           ? "点「重新加载设置」后生效。"
+           : "候选列表每页几项，= / - 或 PageUp / PageDown 按这个数翻页。词块的备选每页固定 6 个，不受影响。")
+      Toggle("始终展开当前词的备选", isOn: Binding(
+        get: { expandAlts },
+        set: {
+          expandAlts = $0
+          NovaOptions.expandAlts = $0
+        }))
+      note("打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab。关着时只在拿不准的词下面列出备选。")
+    }
+  }
+
+  private func note(_ text: String) -> some View {
+    Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
   }
 }

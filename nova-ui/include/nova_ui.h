@@ -191,6 +191,10 @@ typedef struct {
   double column_gap;   /* 词块之间的距离（12） */
   double row_height;   /* 行高 / 字号（1.5） */
   double chip_height;  /* 词块高 / 字号（1.6） */
+  /* 对应 style/show_letters 取反（设置里「在候选面板中显示拼音字母行」）：非 0 时有词块或候选就不画字母行和
+   * preedit 行，输入框里的内嵌拼音不受影响。面板上没有别的东西时（只打了一个字母、状态消息、没有候选的输入）
+   * 照旧画那一行，面板不会空白。放在最后、0 表示显示，只写前面几项的旧代码不受影响。 */
+  int hide_letters;
 } NovaUIStyle;
 
 typedef struct {
@@ -312,7 +316,7 @@ const char* nova_ui_theme_dump(NovaUITheme* theme);
 int nova_ui_theme_save(NovaUITheme* theme, const char* path); /* 先写临时文件再改名 */
 /* theme 为 NULL 时给默认颜色。 */
 void nova_ui_theme_color(const NovaUITheme* theme, NovaUIColor color, double rgba[4]);
-/* 填 font_size 和形状；linear、show_share 不动。 */
+/* 填 font_size 和形状；linear、show_share、hide_letters 不动。 */
 void nova_ui_theme_style(const NovaUITheme* theme, NovaUIStyle* style);
 /* 看不清的地方，一行一条；空串表示没问题：字和底色对比度不够、几种词块颜色太像。 */
 const char* nova_ui_theme_check(NovaUITheme* theme);

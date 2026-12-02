@@ -22,9 +22,12 @@ style:
   #color_scheme_dark: solarized_dark
 
   # horizontal is Deprecated since 0.36, Squirrel 0.15, removed since 1.0.1
+  # Nova 面板：stacked 普通列表竖排，linear 横排一行（放不下时折行）；词块树不受影响。设置 → 外观可以改。
   candidate_list_layout: stacked  # stacked | linear
+  # Nova 面板：有词块或候选时是否画拼音字母行（只打一个字母时总是画）。设置 → 外观可以改。
+  show_letters: true
   text_orientation: horizontal  # horizontal | vertical
-  inline_preedit: false  # Nova：应用里只留一个全角空格占位，按键和整句都在面板里
+  inline_preedit: false  # Nova：应用里只留一个全角空格占位，按键和整句都在面板里。设置 → 外观可以改
   # Whether to embed selected candidate as text in input field
   inline_candidate: false
   # Whether candidate panel stick to screen edge to reduce jumping

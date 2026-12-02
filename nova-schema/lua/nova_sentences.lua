@@ -22,6 +22,9 @@ local FUZZY_WORDS_PER_SPAN = 4
 local MAX_FUZZY_VARIANTS = 4   -- 含基础键
 local MAX_FUZZY_SYLLABLES = 3  -- 更长的 span 不展开变体，控制每键查询量
 local PARTIAL_OVERVIEW_ALTS = 4  -- 末尾没打完的块先显示几个备选
+-- Rime 选项 expand_alts（设置 → 外观「始终展开当前词的备选」，nova-macos#33）：没有焦点时，
+-- 最后打的那个词块也直接铺开备选，不用每次按 Tab。默认关，关着时照旧只给没打完、拿不准的块。
+local EXPAND_OPTION = "expand_alts"
 
 -- 这段编码里有没有辅助码。简拼音节里的通配符是大写字母，但不是辅助码。
 local function has_aux(code)
@@ -937,11 +940,14 @@ end
 -- 末尾没打完的块最优先：用户这会儿就在打它。
 local function pick_overview(env, blocks, tokens, offsets, partial)
     local labels = 0
-    if partial and #blocks > 0 then
+    local expand = env.engine.context:get_option(EXPAND_OPTION)
+    if (partial or expand) and #blocks > 0 then
         local block = blocks[#blocks]
         if block.last == #tokens and not block.overview then
             local alts = alternatives(env, tokens, offsets, block)
-            for i = #alts, PARTIAL_OVERVIEW_ALTS + 1, -1 do alts[i] = nil end
+            -- 展开时和按 Tab 看到的第一页一样多（MAX_ALTS），别的块用剩下的编号。
+            local keep = expand and MAX_ALTS or PARTIAL_OVERVIEW_ALTS
+            for i = #alts, keep + 1, -1 do alts[i] = nil end
             if #alts > 0 then
                 block.overview = alts
                 labels = labels + #alts

@@ -251,7 +251,20 @@ final class SquirrelInputController: IMKInputController {
     for (name, value) in NovaOptions.all where rimeAPI.get_option(session, name) != value {
       rimeAPI.set_option(session, name, value)
     }
+    updateInlinePreedit()
     updateInlineCandidate()
+  }
+
+  // 内联预编辑：面板里设过就按面板（NovaOptions.inlinePreedit），没设过按 style/inline_preedit。
+  // app_options 里按应用设的 no_inline（终端等）、inline（浏览器等）照旧优先。
+  private func updateInlinePreedit() {
+    guard session != 0, let panel = NSApp.squirrelAppDelegate.panel else { return }
+    inlinePreedit = ((NovaOptions.inlinePreedit ?? panel.inlinePreedit) && !rimeAPI.get_option(session, "no_inline"))
+      || rimeAPI.get_option(session, "inline")
+    // 不内联时把软光标嵌进 preedit。
+    if rimeAPI.get_option(session, "soft_cursor") != !inlinePreedit {
+      rimeAPI.set_option(session, "soft_cursor", !inlinePreedit)
+    }
   }
 
   // 内嵌候选：面板里设过就按面板（NovaOptions.inlineCandidate），没设过按 style/inline_candidate。
@@ -552,12 +565,8 @@ private extension SquirrelInputController {
         schemaId = String(cString: schema_id)
         NSApp.squirrelAppDelegate.loadSettings(for: schemaId)
         // inline preedit
-        if let panel = NSApp.squirrelAppDelegate.panel {
-          inlinePreedit = (panel.inlinePreedit && !rimeAPI.get_option(session, "no_inline")) || rimeAPI.get_option(session, "inline")
-          updateInlineCandidate()
-          // if not inline, embed soft cursor in preedit string
-          rimeAPI.set_option(session, "soft_cursor", !inlinePreedit)
-        }
+        updateInlinePreedit()
+        updateInlineCandidate()
       }
       _ = rimeAPI.free_status(&status)
     }

@@ -277,11 +277,13 @@ static void TestAssemble() {
 struct Laid {
   NovaUILayout* l;
   const NovaUILayoutView* v;
-  Laid(const NovaUIContent& c, double size, bool linear, bool share, double max_width, bool upward) {
+  Laid(const NovaUIContent& c, double size, bool linear, bool share, double max_width, bool upward,
+       bool hide_letters = false) {
     NovaUIStyle s = {};
     s.font_size = size;
     s.linear = linear;
     s.show_share = share;
+    s.hide_letters = hide_letters;
     l = nova_ui_layout_create(&c, &s, FakeMeasure, nullptr, max_width, upward);
     v = nova_ui_layout_view(l);
   }
@@ -730,6 +732,79 @@ static void TestThemeFiles() {
   fs::remove_all(root);
 }
 
+// 设置里关了字母行（hide_letters）：有词块或候选时不画字母行和 preedit 行；面板上只有这一行时照旧画。
+static void TestLayoutHideLetters() {
+  std::string tree = Line("0", 0, 2, "wo", "我") + Line("0f", 2, 4, "ni", "你", {"泥"});
+  NovaUITree* t = nova_ui_tree_parse(tree.c_str());
+  NovaUIContent c = ContentFromTree(t);
+  c.letters = "woni";
+  c.cursor = 3;
+  for (bool upward : {false, true}) {
+    Laid shown(c, 15, false, false, 900, upward);
+    Laid hidden(c, 15, false, false, 900, upward, true);
+    CHECK(shown.Run("w") != nullptr);
+    CHECK(hidden.Run("w") == nullptr && hidden.Run("n") == nullptr);
+    for (int i = 0; i < hidden.v->hit_count; i++) {
+      CHECK(hidden.v->hits[i].action != NOVA_ACTION_CURSOR && hidden.v->hits[i].action != NOVA_ACTION_LETTER);
+    }
+    // 词块和备选照旧，只少了字母行那一行（行高 23 + 间隔 6）。
+    CHECK(hidden.Run("我") && hidden.Run("你") && hidden.Run("泥"));
+    CHECK_NEAR(shown.v->height - hidden.v->height, 23 + 6);
+    CHECK(!hidden.v->card);
+  }
+  {
+    // 往下长时词块贴着面板顶边。
+    Laid hidden(c, 15, false, false, 900, false, true);
+    double chip_y = -1;
+    for (int i = 0; i < hidden.v->hit_count; i++)
+      if (hidden.v->hits[i].action == NOVA_ACTION_FOCUS && chip_y < 0) chip_y = hidden.v->hits[i].rect.y;
+    CHECK_NEAR(chip_y, 10);
+  }
+  nova_ui_tree_free(t);
+  {
+    NovaUIContent e = {};  // 只打了一个字母：关了也要画，面板不能空白
+    e.preedit = "";
+    e.sel_location = -1;
+    e.letters = "w";
+    e.cursor = 1;
+    Laid L(e, 15, false, false, 900, false, true);
+    CHECK(!L.v->card && L.v->run_count == 1 && L.v->hit_count == 1 && L.v->box_count == 2);
+    CHECK(L.Run("w") != nullptr && L.Run("w")->font == NOVA_FONT_LETTER);
+  }
+  {
+    NovaUIContent e = {};  // 状态消息、没有候选的输入：只有 preedit 一行，照旧画
+    e.preedit = "ab";
+    e.sel_location = -1;
+    e.letters = "";
+    Laid L(e, 15, false, false, 900, false, true);
+    CHECK(L.v->card && L.v->run_count == 1);
+    CHECK_STR(L.v->runs[0].text, "ab");
+  }
+  {
+    // 普通列表：不画 preedit 行，候选从顶边开始；横排一行铺开。
+    NovaUICandidate cands[] = {{"1", "你好", ""}, {"2", "你", ""}, {"3", "拟", ""}};
+    NovaUIContent l = {};
+    l.preedit = "nihao";
+    l.sel_location = 0;
+    l.sel_length = 5;
+    l.letters = "";
+    l.candidates = cands;
+    l.candidate_count = 3;
+    for (bool linear : {false, true}) {
+      Laid L(l, 15, linear, false, 900, false, true);
+      CHECK(L.Run("nihao") == nullptr);
+      CHECK(L.v->card && L.v->hit_count == 3);
+      CHECK_NEAR(L.v->hits[0].rect.y, 10);
+      if (linear) {
+        CHECK_NEAR(L.v->hits[2].rect.y, 10);
+        CHECK_NEAR(L.v->height, std::ceil(10 + 23) + 10);
+      } else {
+        CHECK_NEAR(L.v->height, std::ceil(10 + 3 * 23) + 10);
+      }
+    }
+  }
+}
+
 int main() {
   TestParse();
   TestPalette();
@@ -739,6 +814,7 @@ int main() {
   TestLayoutOverviewAndPage();
   TestLayoutLetters();
   TestLayoutList();
+  TestLayoutHideLetters();
   TestTheme();
   TestThemeFiles();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);

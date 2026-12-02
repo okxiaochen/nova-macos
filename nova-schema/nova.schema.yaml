@@ -185,3 +185,11 @@ nova_lm:
   # 人名、地名合成一个词块，只改分块不改字，见 nova-lm/README.md。模型里没有标注头时自动不做。
   # 6486 句逐键评测：人名整个成一块 57.2% → 70.3%，整句全对 5328 → 5329；每键平均多 0.57 ms。
   entity: true
+
+# 设置面板写的选项（目前是「每页候选数」menu/page_size），在用户目录的 nova_settings.yaml，由
+# sources/NovaFrontendOptions.swift 生成，面板里没改过就没有这个文件。末尾的 ? 表示文件可以不存在。
+# 方案里写了 __patch 之后 Rime 不再自动套 nova.custom.yaml，所以这里把它也列上：先套用户手写的，
+# 再套设置面板的，同一项两边都写时以设置面板为准。
+__patch:
+  - nova.custom:/patch?
+  - nova_settings:/patch?

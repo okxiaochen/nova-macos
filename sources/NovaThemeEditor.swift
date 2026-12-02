@@ -52,7 +52,13 @@ private struct NovaPreview: NSViewRepresentable {
   func makeNSView(context: Context) -> NovaView { NovaView() }
 
   func updateNSView(_ view: NovaView, context: Context) {
-    view.layoutResult = NovaLayout(content: content, style: NovaStyle(theme: theme), maxWidth: 520, upward: false)
+    // 字母行、横排按设置里的面板选项画，和打字时看到的一样。
+    var style = NovaStyle(theme: theme)
+    if let panel = NSApp.squirrelAppDelegate.panel {
+      style.linear = panel.linear
+      style.hideLetters = !panel.showLetters
+    }
+    view.layoutResult = NovaLayout(content: content, style: style, maxWidth: 520, upward: false)
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NovaView, context: Context) -> CGSize? {
@@ -91,48 +97,52 @@ struct NovaAppearanceTab: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Text("主题").frame(width: 60, alignment: .leading)
-        Picker("", selection: $selection) {
-          Text("跟随系统").tag(NovaThemes.auto)
-          Divider()
-          ForEach(entries, id: \.id) { Text($0.name).tag($0.id) }
-        }
-        .labelsHidden()
-        .frame(width: 220)
-        .onChange(of: selection) { NovaThemes.selection = $0; revision += 1 }
-      }
-      if selection == NovaThemes.auto {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 12) {
         HStack {
-          Text("浅色时").frame(width: 60, alignment: .leading)
-          themePicker($lightID, dark: false).onChange(of: lightID) { NovaThemes.lightID = $0; revision += 1 }
-          Text("深色时").padding(.leading, 12)
-          themePicker($darkID, dark: true).onChange(of: darkID) { NovaThemes.darkID = $0; revision += 1 }
+          Text("主题").frame(width: 60, alignment: .leading)
+          Picker("", selection: $selection) {
+            Text("跟随系统").tag(NovaThemes.auto)
+            Divider()
+            ForEach(entries, id: \.id) { Text($0.name).tag($0.id) }
+          }
+          .labelsHidden()
+          .frame(width: 220)
+          .onChange(of: selection) { NovaThemes.selection = $0; revision += 1 }
         }
-      }
-
-      NovaPreviewCard(theme: NovaThemes.theme(id: shownID), revision: revision)
-
-      HStack {
-        Button("编辑…") { edit(id: shownID) }
-        Button("复制成新主题…") { duplicate(id: shownID) }
-        if let entry = entries.first(where: { $0.id == shownID }), entry.user {
-          Button(entry.overridesBuiltIn ? "恢复自带" : "删除") { remove(entry) }
+        if selection == NovaThemes.auto {
+          HStack {
+            Text("浅色时").frame(width: 60, alignment: .leading)
+            themePicker($lightID, dark: false).onChange(of: lightID) { NovaThemes.lightID = $0; revision += 1 }
+            Text("深色时").padding(.leading, 12)
+            themePicker($darkID, dark: true).onChange(of: darkID) { NovaThemes.darkID = $0; revision += 1 }
+          }
         }
+
+        NovaPreviewCard(theme: NovaThemes.theme(id: shownID), revision: revision)
+
+        HStack {
+          Button("编辑…") { edit(id: shownID) }
+          Button("复制成新主题…") { duplicate(id: shownID) }
+          if let entry = entries.first(where: { $0.id == shownID }), entry.user {
+            Button(entry.overridesBuiltIn ? "恢复自带" : "删除") { remove(entry) }
+          }
+          Spacer()
+          Button("导入…") { importTheme() }
+          Button("导出…") { exportTheme(id: shownID) }
+        }
+        if !message.isEmpty {
+          Text(message).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Text("主题包括颜色、字体、字号和形状。主题文件在设置文件夹的 nova_themes 里，也可以直接用编辑器改。")
+          .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+        NovaPanelSection { revision += 1 }
         Spacer()
-        Button("导入…") { importTheme() }
-        Button("导出…") { exportTheme(id: shownID) }
       }
-      if !message.isEmpty {
-        Text(message).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-      }
-      Text("主题包括颜色、字体、字号和形状。主题文件在设置文件夹的 nova_themes 里，也可以直接用编辑器改。")
-        .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-      Spacer()
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(8)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(8)
     .onReceive(NotificationCenter.default.publisher(for: NovaThemes.changed)) { _ in refresh() }
   }
 
