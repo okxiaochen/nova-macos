@@ -6,6 +6,40 @@
 ![Platform](https://img.shields.io/badge/macOS-13%2B%20%C2%B7%20Apple%20Silicon-lightgrey)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE.txt)
 
+> [!NOTE]
+> **这是 [nova-ime/nova-macos](https://github.com/nova-ime/nova-macos) 的个人 fork**，在官方 1.0.5.4 的基础上加了几项候选面板的设置，见下面的[本 fork 的改动](#本-fork-的改动)。安装包在本仓库的 [Releases](https://github.com/okxiaochen/nova-macos/releases)，**没有 Apple 签名和公证**，第一次安装要手动放行。正式版请用[官方 Release](https://github.com/nova-ime/nova-macos/releases/latest)。以下其余内容是官方 README 原文。
+
+## 本 fork 的改动
+
+所有新选项都在「设置 → 外观 → 候选面板」，默认值和官方 1.0.5.4 完全一样：不改设置，看到的界面和官方一样。
+
+<img src="docs/fork/settings-panel.png" width="587" alt="设置 → 外观 → 候选面板">
+
+| 选项 | 默认 | 作用 |
+|---|---|---|
+| 拼音直接在输入框内联显示 | 关 | 拼音直接写进输入框，不再只留一个全角空格占位。有的应用不支持内联预编辑，显示异常时关掉。终端等按应用单独设置的应用不受影响。 |
+| 在候选面板中显示拼音字母行 | 开 | 打开上一项后才能关。关掉后面板只剩词块和备选，不再和输入框里的拼音重复；只打一个字母时仍然显示，面板不会空着。 |
+| 候选布局：堆叠 / 横排 | 堆叠 | **堆叠**是 Nova 原来的词块树：逐词显示、标色、改错。**横排**像常见输入法：打字时直接显示一行候选，数字键直接上屏，`=` / `-` 翻页，不用先按 `=` 打开列表；没有词块、颜色提示和逐词改错。 |
+| 每页候选数 | 5 | 1 到 9。候选列表每页几项（横排时就是打字时那一行），`=` / `-`、PageUp / PageDown 按这个数翻页。改完约一秒自动生效。词块的备选每页仍是 6 个。 |
+| 始终展开当前词的备选 | 关 | 只用于堆叠。打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab（参考上游 #33）。 |
+
+### 安装测试版
+
+1. 到本仓库的 [Releases](https://github.com/okxiaochen/nova-macos/releases) 下载最新的 `Nova-<版本>.pkg`，双击。
+2. 系统提示「无法打开」或「无法验证开发者」时点「完成」，然后打开「系统设置 → 隐私与安全性」，拉到底，在被阻止的安装包旁边点「仍要打开」，按提示安装。也可以先在终端里去掉下载标记再双击：`xattr -d com.apple.quarantine ~/Downloads/Nova-*.pkg`。
+3. 不用重启。装过官方版的直接覆盖安装，设置和词库都保留；想换回官方版，重新装官方的 pkg 即可。
+
+### 实现要点
+
+- **字母行**：nova-ui 的 `NovaUIStyle` 末尾加 `hide_letters`（`nova-ui/src/layout.cc`），对应 `style/show_letters`。只在拼音已内联显示时才隐藏（`NovaPanel.pinyinInline`）。
+- **横排 = 列表模式**：前端设 Rime 选项 `list_mode`；nova-ui 不组装树（`NovaUIAssembleInput.list_mode`），`lua/nova_tree_keys.lua` 把数字键、翻页、↑/↓ 交给 Rime 的候选列表。
+- **每页候选数**：写进用户目录的 `nova_settings.yaml`，由 `nova.schema.yaml` 的 `__patch` 引用（`nova_settings:/patch?`，文件可以不存在）。方案写了 `__patch` 后 Rime 不再自动套 `nova.custom.yaml`，所以把它也显式列上，用户手写的定制照常生效。
+- **始终展开**：Rime 选项 `expand_alts`，`lua/nova_sentences.lua` 给最后一个词块列出备选。GPT-2 过滤器（`nova_lm_filter`）会去掉不橙不紫的块的备选，新加的 `lua/nova_expand_filter.lua` 排在它之后把备选补回来。
+- 选项都存在 UserDefaults，和官方其他设置一样；没改过的按 `squirrel.yaml` / 方案里的值。改动集中在 `sources/NovaFrontendOptions.swift`。
+- 测试版的打包方式：主程序、Lua 和方案文件用本仓库的代码新编译；词库、GPT-2 模型、librime 和插件直接取自官方 1.0.5.4（两边只差 README）。
+
+---
+
 整句盲打，一次打对；偶尔打错，按一两个键就能改。
 
 像平时一样把一整句连着打完，Nova 会结合你前面打过的字理解这句话，大多数时候直接按空格就是对的，不用盯着候选框一个词一个词地挑。
