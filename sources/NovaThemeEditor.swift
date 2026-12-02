@@ -72,7 +72,10 @@ private struct NovaPreviewCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      NovaPreview(theme: theme, content: NovaThemeSample.tree, revision: revision)
+      // 横排是列表模式，打字时不显示树。
+      if !(NSApp.squirrelAppDelegate.panel?.linear ?? false) {
+        NovaPreview(theme: theme, content: NovaThemeSample.tree, revision: revision)
+      }
       NovaPreview(theme: theme, content: NovaThemeSample.list, revision: revision)
     }
     .padding(14)

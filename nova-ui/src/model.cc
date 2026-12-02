@@ -230,8 +230,10 @@ NovaUIContentHandle* nova_ui_assemble(const NovaUIAssembleInput* in) {
   // 没有焦点时第一次翻页不交给 Rime（它会直接翻到第二页），nova_tree_keys 只把当时的输入写进 nova_list：
   // 列表从第一页显示。
   const bool list_open = !input.empty() && in->prop_list && input == in->prop_list;
-  const bool browsing = in->page_no > 0 || in->highlighted > 0 || list_open;
-  const std::string tree = browsing || in->num_candidates == 0 ? "" : str(in->prop_tree);
+  const bool browsing = in->list_mode || in->page_no > 0 || in->highlighted > 0 || list_open;
+  // 列表模式不显示树。只打了一个字母时引擎给的是空行的树和一个原样字母的占位候选，这时和树模式一样只回显字母。
+  const bool lone_letter = in->list_mode && in->num_candidates > 0 && str(in->prop_tree) == "\n";
+  const std::string tree = lone_letter ? "\n" : browsing || in->num_candidates == 0 ? "" : str(in->prop_tree);
   // 有树时原始字母只画在面板里（带光标和按词块着色的下划线），输入框照常显示首选整句。
   const std::string code = tree.empty() ? "" : input;
 

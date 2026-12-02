@@ -510,6 +510,10 @@ private extension SquirrelInputController {
       if panel.linear != rimeAPI.get_option(session, "_linear") {
         rimeAPI.set_option(session, "_linear", panel.linear)
       }
+      // Nova：横排就是列表模式，不显示树，按键归候选列表（lua/nova_tree_keys.lua 的 list_open）。
+      if panel.linear != rimeAPI.get_option(session, NovaOptions.listModeOption) {
+        rimeAPI.set_option(session, NovaOptions.listModeOption, panel.linear)
+      }
     }
 
     let handled = rimeAPI.process_key(session, Int32(rimeKeycode), Int32(rimeModifiers))
@@ -733,6 +737,7 @@ private extension SquirrelInputController {
     input.sel_location = selRange.location == NSNotFound ? -1 : Int32(selRange.location)
     input.sel_length = Int32(selRange.length)
     input.inline_preedit = inlinePreedit ? 1 : 0
+    input.list_mode = panel.linear ? 1 : 0
     input.count = Int32(candidates.count)
     input.label_count = Int32(labels.count)
     let handle = textsC.withUnsafeBufferPointer { texts in

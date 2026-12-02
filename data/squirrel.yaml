@@ -22,7 +22,7 @@ style:
   #color_scheme_dark: solarized_dark
 
   # horizontal is Deprecated since 0.36, Squirrel 0.15, removed since 1.0.1
-  # Nova 面板：stacked 普通列表竖排，linear 横排一行（放不下时折行）；词块树不受影响。设置 → 外观可以改。
+  # Nova 面板：stacked 是词块树（按 = 打开的列表竖排）；linear 是列表模式，打字时直接显示横排候选列表。设置 → 外观可以改。
   candidate_list_layout: stacked  # stacked | linear
   # Nova 面板：有词块或候选时是否画拼音字母行。只在拼音内联显示（inline_preedit）时生效，只打一个字母时总是画。
   show_letters: true

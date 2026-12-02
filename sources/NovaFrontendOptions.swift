@@ -9,7 +9,8 @@
 //    app_options 里按应用设的 inline / no_inline 照旧优先。
 //  - 字母行：有词块或候选时面板里画不画拼音字母行。style/show_letters，默认画。只在拼音内联显示时才能关
 //    （NovaPanel.pinyinInline），不然拼音哪儿都看不到。
-//  - 候选布局：普通候选列表竖排（stacked）还是横排（linear）。style/candidate_list_layout。
+//  - 候选布局：stacked 是 Nova 的词块树（翻页打开的列表竖排）；linear 是列表模式，打字时不显示树，直接显示
+//    横排的候选列表，数字键直接选（Rime 选项 list_mode）。style/candidate_list_layout。
 //  - 每页候选数：menu/page_size。Rime 只在编译方案时读它，所以写进用户目录的 nova_settings.yaml
 //    （nova.schema.yaml 用 __patch 引用），要重新加载设置才生效。
 //  - 大写锁定时单按 Shift 关大写、切中文（nova-macos#27，NovaCapsShift.swift）。默认关。
@@ -35,6 +36,8 @@ extension NovaOptions {
   static let pageSizes = 1...9
   // Rime 选项名，和 lua/nova_sentences.lua 的 EXPAND_OPTION 一致。
   static let expandAltsOption = "expand_alts"
+  // Rime 选项名，和 lua/nova_tree_keys.lua 的 LIST_MODE 一致：横排时为真，不显示树、直接显示候选列表。
+  static let listModeOption = "list_mode"
   // 用户目录里设置面板写的 Rime 补丁，nova.schema.yaml 的 __patch 引用它（nova_settings:/patch?）。
   static let rimeSettingsFile = "nova_settings.yaml"
 
@@ -214,7 +217,9 @@ struct NovaPanelSection: View {
         .labelsHidden()
         .frame(width: 160)
       }
-      note("翻页时出现的候选列表一项一行（堆叠），或排成一行（横排，放不下时折行）。词块和它的备选不受影响。")
+      note(layout == NovaOptions.linearLayout
+           ? "横排：打字时直接显示一行候选（放不下时折行），数字键选、= / - 翻页，和常见输入法一样。不显示词块，也就没有逐词改错、颜色提示和展开备选。"
+           : "堆叠：Nova 的词块树，逐词显示、标色、改错；按 = 打开的候选列表一项一行。")
       HStack {
         Text("每页候选数").frame(width: 90, alignment: .leading)
         Stepper(value: Binding(
@@ -236,14 +241,17 @@ struct NovaPanelSection: View {
       }
       note(pageSizeChanged
            ? "点「重新加载设置」后生效。"
-           : "候选列表每页几项，= / - 或 PageUp / PageDown 按这个数翻页。词块的备选每页固定 6 个，不受影响。")
+           : "候选列表每页几项（横排时就是打字时那一行），= / - 或 PageUp / PageDown 按这个数翻页。词块的备选每页固定 6 个，不受影响。")
       Toggle("始终展开当前词的备选", isOn: Binding(
         get: { expandAlts },
         set: {
           expandAlts = $0
           NovaOptions.expandAlts = $0
         }))
-      note("打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab。关着时只在拿不准的词下面列出备选。")
+      .disabled(layout == NovaOptions.linearLayout)
+      note(layout == NovaOptions.linearLayout
+           ? "只用于堆叠（词块树），横排时所有候选已经直接列出。"
+           : "打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab。关着时只在拿不准的词下面列出备选。")
     }
   }
 

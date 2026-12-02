@@ -61,8 +61,13 @@ end
 -- 它直接翻到第二页，第一页的候选就看不到了；所以第一次只写 nova_list，面板从第一页显示列表。
 -- nova_list 记的是打开时的输入，面板和这里都拿它和当前输入比；nova_sentences 重新出候选时清掉它
 -- （改了字母、选了一段、移了光标），所以输入没变而候选变了的时候不会留着。
+-- Rime 选项 list_mode（设置 → 外观 → 候选布局选「横排」）：不显示树，打字时直接显示普通候选列表，
+-- 和常见输入法一样数字键直接选、-/= 翻页，这时列表一直算打开。
+local LIST_MODE = "list_mode"
+
 local function list_open(ctx)
-    return ctx.input ~= "" and ctx:get_property("nova_list") == ctx.input
+    if ctx.input == "" then return false end
+    return ctx:get_option(LIST_MODE) or ctx:get_property("nova_list") == ctx.input
 end
 
 -- 光标位置，以及是否有焦点（nova_cursor 不为空）。
@@ -885,13 +890,14 @@ local function func(key, env)
     if code == REFRESH then ctx:refresh_non_confirmed_composition() return 1 end
     -- , . 分给了伸缩时不再翻页（-/= 照常翻）。
     local page_key = code == PAGE_UP or code == PAGE_DOWN or ((code == COMMA or code == PERIOD) and action ~= "resize")
-    if focused and page_key then
+    if focused and page_key and not ctx:get_option(LIST_MODE) then
         turn_page(ctx, (code == PAGE_UP or code == COMMA) and -1 or 1)
         return 1
     end
     if code == PAGE_UP or code == PAGE_DOWN then
         -- 树正显示着（有树、有候选、还在第一页第一项）才接：PageDown 打开列表，列表第一页上 PageUp 关掉。
-        if (ctx:get_property("nova_tree") or "") == "" then return 2 end
+        -- 列表模式没有树可回，翻页全归 Rime。
+        if ctx:get_option(LIST_MODE) or (ctx:get_property("nova_tree") or "") == "" then return 2 end
         local seg = ctx.composition:back()
         if seg.selected_index > 0 or seg.menu:prepare(1) == 0 then return 2 end
         local open = list_open(ctx)

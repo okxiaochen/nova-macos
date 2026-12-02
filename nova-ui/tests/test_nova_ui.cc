@@ -154,6 +154,34 @@ static void TestAssemble() {
     CHECK_STR(a.v->preedit, "我你");
   }
   {
+    NovaUIAssembleInput x = in;  // 列表模式：不显示树，第一页就是普通列表
+    x.list_mode = 1;
+    Assembled a(x);
+    CHECK(a.v->block_count == 0);
+    CHECK_STR(a.v->letters, "");
+    CHECK_STR(a.v->preedit, "我你");
+    CHECK(a.v->candidate_count == 2);
+    x.inline_preedit = 1;  // 内联时面板里不重复 preedit
+    Assembled b(x);
+    CHECK_STR(b.v->preedit, "");
+    CHECK(b.v->candidate_count == 2);
+    // 只打了一个字母：树是空行，占位候选不列出来
+    const char* raw[] = {"w"};
+    NovaUIAssembleInput y = {};
+    y.input = "w";
+    y.prop_tree = "\n";
+    y.num_candidates = 1;
+    y.count = 1;
+    y.texts = raw;
+    y.preedit = "w";
+    y.sel_location = -1;
+    y.list_mode = 1;
+    Assembled c(y);
+    CHECK(c.v->candidate_count == 0 && c.v->block_count == 0);
+    CHECK_STR(c.v->preedit, "");
+    CHECK_STR(c.v->letters, "w");  // 不内联时和树模式一样，用字母行回显这个字母
+  }
+  {
     NovaUIAssembleInput x = in;  // 高亮移动
     x.highlighted = 1;
     Assembled a(x);
