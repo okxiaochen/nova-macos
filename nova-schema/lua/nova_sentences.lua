@@ -1605,6 +1605,8 @@ local function func(input, env)
             end
             context:set_property("nova_tree", tree)
             context:set_property("nova_tree_input", context.input)
+            -- nova_lm_filter 会去掉不橙不紫的块的备选，展开的备选由 nova_expand_filter 照这份补回去。
+            context:set_property("nova_expand_tree", context:get_option(EXPAND_OPTION) and tree or "")
         end
         yield(shown)
         -- 固定之后只剩这一条整句，别的候选和固定段无关。

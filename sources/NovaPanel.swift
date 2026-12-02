@@ -74,6 +74,9 @@ final class NovaPanel: NSPanel {
 
   var linear: Bool { NovaOptions.candidateListLayout.map { $0 == NovaOptions.linearLayout } ?? configLinear }
   var showLetters: Bool { NovaOptions.showLetters ?? configShowLetters }
+  // 当前会话的拼音是否已经内联显示在输入框里（由 SquirrelInputController 每次更新面板前设）。
+  // 字母行只有这时才按设置隐藏：不内联时拼音只能在面板里看到，隐藏了就哪儿都看不到。
+  var pinyinInline = false
 
   private static let statusDuration: TimeInterval = 1.2
   private static let caretGap: CGFloat = 2
@@ -280,7 +283,7 @@ private extension NovaPanel {
     }
     // 布局和字母行在设置里改了马上生效，每次画都按当前的设置。
     style.linear = linear
-    style.hideLetters = !showLetters
+    style.hideLetters = !showLetters && pinyinInline
     let anchor = currentAnchor(screen: screen)
     let layout = NovaLayout(content: content, style: style, maxWidth: anchor.maxWidth, upward: anchor.upward)
     view.layoutResult = layout

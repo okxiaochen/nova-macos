@@ -7,7 +7,8 @@
 //  - 内嵌候选（nova-macos#26）：首选直接显示在输入框里，代替全角空格占位。style/inline_candidate。
 //  - 内联预编辑：拼音直接写进输入框。style/inline_preedit，默认关（输入框里只留全角空格占位）。
 //    app_options 里按应用设的 inline / no_inline 照旧优先。
-//  - 字母行：有词块或候选时面板里画不画拼音字母行。style/show_letters，默认画。
+//  - 字母行：有词块或候选时面板里画不画拼音字母行。style/show_letters，默认画。只在拼音内联显示时才能关
+//    （NovaPanel.pinyinInline），不然拼音哪儿都看不到。
 //  - 候选布局：普通候选列表竖排（stacked）还是横排（linear）。style/candidate_list_layout。
 //  - 每页候选数：menu/page_size。Rime 只在编译方案时读它，所以写进用户目录的 nova_settings.yaml
 //    （nova.schema.yaml 用 __patch 引用），要重新加载设置才生效。
@@ -139,21 +140,11 @@ extension NovaOptions {
 struct NovaFrontendSection: View {
   @State private var inlineCandidate = NovaOptions.inlineCandidate
     ?? (NSApp.squirrelAppDelegate.panel?.inlineCandidate ?? false)
-  @State private var inlinePreedit = NovaOptions.inlinePreedit
-    ?? (NSApp.squirrelAppDelegate.panel?.inlinePreedit ?? false)
   @State private var capsShift = NovaOptions.capsShiftToChinese
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("输入框与按键").font(.headline)
-      Toggle("拼音直接在输入框内联显示", isOn: Binding(
-        get: { inlinePreedit },
-        set: {
-          inlinePreedit = $0
-          NovaOptions.inlinePreedit = $0
-        }))
-      Text("关着时输入框里只留一个全角空格占位，按键和整句都在面板里。有的应用不支持内联预编辑，打开后显示异常，就关掉。终端等应用按应用单独设置，不受这项影响。")
-        .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
       Toggle("内嵌候选：首选直接显示在输入框里（代替全角空格占位）", isOn: Binding(
         get: { inlineCandidate },
         set: {
@@ -173,6 +164,8 @@ struct NovaFrontendSection: View {
 // 外观页里和候选面板布局有关的选项。onChange：面板选项变了，外观页据此重画预览。
 struct NovaPanelSection: View {
   var onChange: () -> Void = {}
+  @State private var inlinePreedit = NovaOptions.inlinePreedit
+    ?? (NSApp.squirrelAppDelegate.panel?.inlinePreedit ?? false)
   @State private var showLetters = NovaOptions.showLetters
     ?? (NSApp.squirrelAppDelegate.panel?.configShowLetters ?? true)
   @State private var layout = NovaOptions.candidateListLayout
@@ -184,14 +177,27 @@ struct NovaPanelSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("候选面板").font(.headline)
+      Toggle("拼音直接在输入框内联显示", isOn: Binding(
+        get: { inlinePreedit },
+        set: {
+          inlinePreedit = $0
+          NovaOptions.inlinePreedit = $0
+          onChange()
+        }))
+      note("关着时输入框里只留一个全角空格占位，拼音在面板的字母行里。有的应用不支持内联预编辑，打开后显示异常就关掉。终端等应用按应用单独设置，不受这项影响。")
       Toggle("在候选面板中显示拼音字母行", isOn: Binding(
-        get: { showLetters },
+        get: { showLetters || !inlinePreedit },
         set: {
           showLetters = $0
           NovaOptions.showLetters = $0
           onChange()
         }))
-      note("关掉后面板只有词块和备选，不再和输入框里的拼音重复；只打了一个字母时仍然显示，面板不会空着。")
+      .disabled(!inlinePreedit)
+      .padding(.leading, 20)
+      note(inlinePreedit
+           ? "输入框里已经有拼音，关掉字母行可以省一行，面板只剩词块和备选；只打了一个字母时仍然显示。"
+           : "拼音不在输入框里内联显示时，字母行是唯一能看到拼音的地方，所以一直显示。")
+        .padding(.leading, 20)
       HStack {
         Text("候选布局").frame(width: 90, alignment: .leading)
         Picker("", selection: Binding(

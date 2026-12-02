@@ -710,6 +710,7 @@ private extension SquirrelInputController {
     client.attributes(forCharacterIndex: 0, lineHeightRectangle: &inputPos)
     panel.position = inputPos
     panel.inputController = self
+    panel.pinyinInline = inlinePreedit
     // C 字符串由这里持有，函数结束时一起释放。
     var owned = [UnsafeMutablePointer<CChar>]()
     defer { owned.forEach { free($0) } }

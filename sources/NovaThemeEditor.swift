@@ -56,7 +56,7 @@ private struct NovaPreview: NSViewRepresentable {
     var style = NovaStyle(theme: theme)
     if let panel = NSApp.squirrelAppDelegate.panel {
       style.linear = panel.linear
-      style.hideLetters = !panel.showLetters
+      style.hideLetters = !panel.showLetters && (NovaOptions.inlinePreedit ?? panel.inlinePreedit)
     }
     view.layoutResult = NovaLayout(content: content, style: style, maxWidth: 520, upward: false)
   }

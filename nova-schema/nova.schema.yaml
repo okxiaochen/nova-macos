@@ -80,6 +80,8 @@ engine:
     - lua_filter@*nova_sentences
     # 用 GPT-2 决定哪些块标橙、第一备选是什么，见 nova-lm/nova_lm.cc。插件或模型缺失时原样放行。
     - nova_lm_filter
+    # 「始终展开当前词的备选」：GPT-2 去掉了最后一个词的备选时补回来，见 lua/nova_expand_filter.lua。
+    - lua_filter@*nova_expand_filter
     # 中英混输：中文解得不好时英文当首选，不然排第 2 位。要在 GPT-2 之后，看的是最终的首选。
     - lua_filter@*nova_english
     # 单字组词学到的词（lua/nova_pairs.lua）排第 2 位。要在 GPT-2 之后：它会重写树里的备选。
