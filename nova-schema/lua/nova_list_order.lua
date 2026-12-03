@@ -21,7 +21,8 @@ local function func(input, env)
             yield(cand)
         elseif flushed then
             yield(cand)
-        elseif cand.type == "sentence" or (cand._end >= stop and cand.type ~= "english" and cand.type ~= "nova_pair") then
+        elseif cand.type == "sentence" or (cand._end >= stop and (utf8.len(cand.text) or 0) >= 2
+                and cand.type ~= "english" and cand.type ~= "nova_pair") then
             -- 补的整句，和 GPT-2 换过字的整句（类型是原来的 phrase，也盖满整个输入）。英文和学到的词照原位。
             held[#held + 1] = cand
         elseif not done and utf8.len(cand.text) and utf8.len(cand.text) >= 2 then

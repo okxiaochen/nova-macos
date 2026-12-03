@@ -87,14 +87,16 @@ engine:
     # 单字组词学到的词（lua/nova_pairs.lua）排第 2 位。要在 GPT-2 之后：它会重写树里的备选。
     - lua_filter@*nova_pairs_filter
     # 列表模式（候选布局选「横排」）把开头的词提到首选后面，见 lua/nova_list_order.lua。
-    # 要在 uniquifier 之前：它只跟已经进了菜单的候选比，这里压后的整句要在它前面排好。
     - lua_filter@*nova_list_order
-    - uniquifier
     # 设置里打开「在候选旁显示辅助码」时，单字候选的注释写成辅助码，树上的单字写进 nova_aux_hints，
     # 见 lua/nova_aux_hints.lua。
     - lua_filter@*nova_aux_hints
-    # 全拼、别家双拼时把候选的 preedit 换回打的字母（nova-windows#9），要在最后。
+    # 全拼、别家双拼时把候选的 preedit 换回打的字母（nova-windows#9），要在 Lua 过滤器的最后。
     - lua_filter@*nova_raw_preedit
+    # 去重放在最后：它只跟已经进了菜单的候选比，而 Lua 过滤器会先从上游多取一个候选再交出当前这个，
+    # 排在它后面的每个 Lua 过滤器都让它少看到一个（原来「食言 食言」这种紧挨着的重复去不掉）。
+    # 合并后的候选文字、注释、preedit 都取第一个，nova_raw_preedit 改过的 preedit 不受影响。
+    - uniquifier
 
 speller:
   alphabet: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ
