@@ -126,7 +126,7 @@ enum NovaOptions {
       return item.rimePresets.map { ("kb_\(item.id)_\($0)", $0 == chosen) }
     }
     return layouts.map { ($0.id, $0.id == current) } + toggles.map { ($0.id, toggle($0.id)) } + keys
-      + [(expandAltsOption, expandAlts)]
+      + [(expandAltsOption, expandAlts), (auxHintsOption, auxHints)]
   }
 }
 
@@ -157,7 +157,7 @@ final class NovaSettingsWindow: NSObject, NSWindowDelegate {
 }
 
 struct NovaSettingsView: View {
-  enum Tab: Hashable { case layout, options, appearance, help, advanced }
+  enum Tab: Hashable { case layout, options, appearance, phrases, help, advanced }
   @State var tab: Tab
 
   var body: some View {
@@ -165,6 +165,7 @@ struct NovaSettingsView: View {
       LayoutTab().tabItem { Text("输入方式") }.tag(Tab.layout)
       OptionsTab().tabItem { Text("选项") }.tag(Tab.options)
       NovaAppearanceTab().tabItem { Text("外观") }.tag(Tab.appearance)
+      NovaPhrasesTab().tabItem { Text("短语") }.tag(Tab.phrases)
       HelpTab().tabItem { Text("使用说明") }.tag(Tab.help)
       AdvancedTab().tabItem { Text("高级") }.tag(Tab.advanced)
     }
@@ -375,6 +376,134 @@ private struct HelpTab: View {
   }
 }
 
+// MARK: - 自定义短语
+
+// 用户目录的 nova_phrases.txt，lua/nova_phrases.lua 读：每行 `内容<Tab>编码`，编码只能是小写字母，
+// 整段输入正好等于编码时这条排第一。第三列（权重）可有可无。# 开头的行是注释。
+// Lua 打字时最多每 2 秒看一次文件，存完不用重新部署。
+enum NovaPhrases {
+  struct Entry: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    var code: String
+    // 编码后面原有的内容（`\t权重`），原样写回。
+    var rest = ""
+
+    var codeValid: Bool { !code.isEmpty && code.allSatisfy { ("a"..."z").contains($0) } }
+    var textValid: Bool { !text.isEmpty && !text.contains("\t") && !text.contains("\n") && !text.hasPrefix("#") }
+    var valid: Bool { codeValid && textValid }
+  }
+
+  static var url: URL { SquirrelApp.userDir.appending(component: "nova_phrases.txt") }
+
+  // 不是短语的行（注释、写错的行）留在 others，存的时候放在最前面，不丢。
+  static func load() -> (entries: [Entry], others: [String]) {
+    guard let content = try? String(contentsOf: url, encoding: .utf8) else { return ([], []) }
+    var entries = [Entry](), others = [String]()
+    for line in content.split(omittingEmptySubsequences: true, whereSeparator: { $0 == "\n" || $0 == "\r" }).map(String.init) {
+      let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+      var entry = Entry(text: parts.first ?? "", code: parts.count > 1 ? parts[1] : "")
+      if parts.count > 2 { entry.rest = "\t" + parts[2] }
+      if !line.hasPrefix("#") && parts.count >= 2 && entry.valid {
+        entries.append(entry)
+      } else {
+        others.append(line)
+      }
+    }
+    return (entries, others)
+  }
+
+  static func save(_ entries: [Entry], others: [String]) throws {
+    let lines = others + entries.filter(\.valid).map { $0.text + "\t" + $0.code + $0.rest }
+    try FileManager.default.createDirectory(at: SquirrelApp.userDir, withIntermediateDirectories: true)
+    try (lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+  }
+}
+
+struct NovaPhrasesTab: View {
+  @State private var entries = [NovaPhrases.Entry]()
+  @State private var others = [String]()
+  @State private var saved = [NovaPhrases.Entry]()
+  @State private var message = ""
+  @State private var loaded = false
+
+  private var dirty: Bool { entries.map { [$0.text, $0.code] } != saved.map { [$0.text, $0.code] } }
+  private var invalidCount: Int { entries.filter { !$0.valid && !($0.text.isEmpty && $0.code.isEmpty) }.count }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("打出编码就把内容排在第一位，空格上屏。适合常用的英文单词、邮箱、地址、签名等。编码只能用小写字母，整段输入正好等于编码时才出现，后面照常是拼音的候选。")
+        .fixedSize(horizontal: false, vertical: true).foregroundColor(.secondary)
+      HStack {
+        Text("内容").frame(maxWidth: .infinity, alignment: .leading)
+        Text("编码").frame(width: 120, alignment: .leading)
+        Spacer().frame(width: 24)
+      }
+      .font(.callout).foregroundColor(.secondary)
+      ScrollView {
+        VStack(spacing: 6) {
+          ForEach($entries) { $entry in
+            HStack {
+              TextField("比如 keyboard", text: $entry.text)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: .infinity)
+              TextField("比如 jp", text: $entry.code)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 120)
+                .foregroundColor(entry.code.isEmpty || entry.codeValid ? .primary : .red)
+              Button {
+                entries.removeAll { $0.id == entry.id }
+              } label: {
+                Image(systemName: "minus.circle")
+              }
+              .buttonStyle(.borderless)
+              .help("删除这条")
+              .frame(width: 24)
+            }
+          }
+          if entries.isEmpty {
+            Text("还没有短语。点「添加」新建一条。").foregroundColor(.secondary)
+              .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+          }
+        }
+        .padding(.vertical, 2)
+      }
+      if invalidCount > 0 {
+        Text("有 \(invalidCount) 条没填完或编码不是小写字母，保存时会跳过。内容不能有 Tab，也不能以 # 开头。")
+          .font(.callout).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+      }
+      HStack {
+        Button("添加") { entries.append(.init(text: "", code: "")) }
+        Button("保存") { save() }.keyboardShortcut("s", modifiers: .command).disabled(!dirty)
+        Button("还原") { reload() }.disabled(!dirty)
+        Spacer()
+        Text(dirty ? "有改动未保存" : message).font(.callout).foregroundColor(.secondary)
+      }
+    }
+    .padding(8)
+    .onAppear { if !loaded { reload(); loaded = true } }
+  }
+
+  private func reload() {
+    let result = NovaPhrases.load()
+    entries = result.entries
+    saved = result.entries
+    others = result.others
+    message = ""
+  }
+
+  private func save() {
+    do {
+      try NovaPhrases.save(entries, others: others)
+      entries = entries.filter { $0.valid }
+      saved = entries
+      message = "已保存，打字时一两秒内生效"
+    } catch {
+      message = "保存失败：\(error.localizedDescription)"
+    }
+  }
+}
+
 private struct AdvancedTab: View {
   @State private var exporting = false
   @State private var exportMessage = ""
@@ -383,7 +512,7 @@ private struct AdvancedTab: View {
     VStack(alignment: .leading, spacing: 16) {
       GroupBox("自定义") {
         VStack(alignment: .leading, spacing: 8) {
-          Text("设置文件夹里的 nova.custom.yaml 可以覆盖方案的任何设置，nova_phrases.txt 是自定义短语。改完点「重新加载设置」。")
+          Text("设置文件夹里的 nova.custom.yaml 可以覆盖方案的任何设置，改完点「重新加载设置」。自定义短语在「短语」页里编辑（文件是 nova_phrases.txt）。")
             .fixedSize(horizontal: false, vertical: true).foregroundColor(.secondary)
           HStack {
             Button("打开设置文件夹") { NSWorkspace.shared.open(SquirrelApp.userDir) }

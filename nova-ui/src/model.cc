@@ -220,6 +220,42 @@ double nova_ui_font_size(NovaUIFont font, double body) {
   }
 }
 
+namespace nova {
+
+// 给树上备选的文字接上辅助码（nova_aux_hints，每行 `字<Tab>辅助码`）：文字后面加 \x1E 和辅助码，
+// 排版时（layout.cc 的 MakeAlt）拆开，辅助码用小字画在字右边。块本身的文字不加：词块里只放字。
+static std::string WithAuxHints(const std::string& tree, const char* hints_text) {
+  if (!hints_text || !hints_text[0] || tree.empty()) return tree;
+  std::vector<std::pair<std::string, std::string>> hints;
+  for (const std::string& line : Split(hints_text, '\n', true)) {
+    const size_t tab = line.find('\t');
+    if (tab != std::string::npos && tab > 0 && tab + 1 < line.size()) hints.emplace_back(line.substr(0, tab), line.substr(tab + 1));
+  }
+  if (hints.empty()) return tree;
+  std::string out;
+  for (const std::string& line : Split(tree, '\n', false)) {
+    std::vector<std::string> fields = Split(line, '\t', false);
+    for (size_t i = 5; i < fields.size(); i++) {
+      const size_t end = fields[i].find('\x1F');
+      const std::string text = fields[i].substr(0, end);
+      for (const auto& hint : hints) {
+        if (hint.first == text) {
+          fields[i].insert(end == std::string::npos ? fields[i].size() : end, "\x1E" + hint.second);
+          break;
+        }
+      }
+    }
+    std::string joined;
+    for (size_t i = 0; i < fields.size(); i++) joined += (i ? "\t" : "") + fields[i];
+    out += joined + "\n";
+  }
+  // Split 保留了最后一个换行后的空段，这里多加了一个换行，去掉。
+  if (!out.empty()) out.pop_back();
+  return out;
+}
+
+}  // namespace nova
+
 // 决定显示树还是普通列表、字母行显示什么。
 NovaUIContentHandle* nova_ui_assemble(const NovaUIAssembleInput* in) {
   auto str = [](const char* s) { return std::string(s ? s : ""); };
@@ -233,7 +269,7 @@ NovaUIContentHandle* nova_ui_assemble(const NovaUIAssembleInput* in) {
   const bool browsing = in->list_mode || in->page_no > 0 || in->highlighted > 0 || list_open;
   // 列表模式不显示树。只打了一个字母时引擎给的是空行的树和一个原样字母的占位候选，这时和树模式一样只回显字母。
   const bool lone_letter = in->list_mode && in->num_candidates > 0 && str(in->prop_tree) == "\n";
-  const std::string tree = lone_letter ? "\n" : browsing || in->num_candidates == 0 ? "" : str(in->prop_tree);
+  const std::string tree = lone_letter ? "\n" : browsing || in->num_candidates == 0 ? "" : nova::WithAuxHints(str(in->prop_tree), in->prop_aux_hints);
   // 有树时原始字母只画在面板里（带光标和按词块着色的下划线），输入框照常显示首选整句。
   const std::string code = tree.empty() ? "" : input;
 

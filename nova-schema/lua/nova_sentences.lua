@@ -1691,6 +1691,10 @@ local function func(input, env)
         if pinned then break end
         if first then
             first = false
+            -- 首选被树换掉了（选过的词优先、学到的切法）：解码器原来的整句排第 2，想要原来的写法一键就能选回。
+            if shown ~= cand and shown.text ~= cand.text and tokens and utf8.len(cand.text) == #tokens then
+                yield(cand)
+            end
             -- 全拼补全打开时 1 个音节也补：GPT-2 可以据此在同音字/模糊音/待定补全里按上下文重选。
             -- 双拼保持原样（2 个音节起才补），单音节的同音字由 LM 自己的 beam 处理。
             if tokens and (#tokens >= 2 or (partial_enabled and #tokens == 1)) then

@@ -79,9 +79,9 @@ struct Tier {
 };
 
 struct AltCell {
-  std::string label, text, share;
+  std::string label, text, share, hint;
   bool has_share;
-  double label_width, text_width, width;
+  double label_width, text_width, hint_width, width;
 };
 
 struct Column {
@@ -239,11 +239,19 @@ class Layout {
     AltCell cell;
     cell.label = std::to_string(number);
     cell.text = choice.text ? choice.text : "";
+    // 文字后面 \x1E 起是辅助码（nova_ui_assemble 按 prop_aux_hints 接上的），小字画在字右边。
+    const size_t mark = cell.text.find('\x1E');
+    if (mark != std::string::npos) {
+      cell.hint = cell.text.substr(mark + 1);
+      cell.text.erase(mark);
+    }
     cell.has_share = s_.show_share && choice.has_share;
     if (cell.has_share) cell.share = std::to_string(choice.share);
     cell.label_width = Width(cell.label, NOVA_FONT_LABEL);
     cell.text_width = Width(cell.text, NOVA_FONT_BODY);
-    cell.width = kAltPadding * 2 + std::ceil(cell.label_width) + kLabelGap + std::ceil(cell.text_width);
+    cell.hint_width = cell.hint.empty() ? 0 : Width(cell.hint, NOVA_FONT_LABEL);
+    cell.width = kAltPadding * 2 + std::ceil(cell.label_width) + kLabelGap + std::ceil(cell.text_width)
+                 + (cell.hint.empty() ? 0 : kLabelGap + std::ceil(cell.hint_width));
     return cell;
   }
 
@@ -362,6 +370,10 @@ class Layout {
       AddRun(cell.label, NOVA_FONT_LABEL, NOVA_COLOR_DIM, cursor, line);
       cursor += std::ceil(cell.label_width) + kLabelGap;
       AddRun(cell.text, NOVA_FONT_BODY, NOVA_COLOR_PRIMARY, cursor, line);
+      if (!cell.hint.empty()) {
+        cursor += std::ceil(cell.text_width) + kLabelGap;
+        AddRun(cell.hint, NOVA_FONT_LABEL, NOVA_COLOR_DIM, cursor, line);
+      }
       if (cell.has_share) {
         const Rect share_rect = tier.R(cell_x, distance + s_.AltHeight(), width, s_.ShareHeight());
         AddRun(cell.share, NOVA_FONT_SHARE, NOVA_COLOR_SHARE,

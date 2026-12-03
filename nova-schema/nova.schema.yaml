@@ -90,6 +90,9 @@ engine:
     # 要在 uniquifier 之前：它只跟已经进了菜单的候选比，这里压后的整句要在它前面排好。
     - lua_filter@*nova_list_order
     - uniquifier
+    # 设置里打开「在候选旁显示辅助码」时，单字候选的注释写成辅助码，树上的单字写进 nova_aux_hints，
+    # 见 lua/nova_aux_hints.lua。
+    - lua_filter@*nova_aux_hints
     # 全拼、别家双拼时把候选的 preedit 换回打的字母（nova-windows#9），要在最后。
     - lua_filter@*nova_raw_preedit
 

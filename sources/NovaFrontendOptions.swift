@@ -15,7 +15,8 @@
 //    （nova.schema.yaml 用 __patch 引用），面板里改完停一秒自动重新加载设置。
 //  - 大写锁定时单按 Shift 关大写、切中文（nova-macos#27，NovaCapsShift.swift）。默认关。
 //  以上切换马上生效，都记在 UserDefaults，和 NovaOptions 其他选择一样。
-//  「始终展开当前词的备选」是 Rime 选项 expand_alts（lua/nova_sentences.lua），和其他开关一起在 NovaOptions.all 里设。
+//  「始终展开当前词的备选」是 Rime 选项 expand_alts（lua/nova_sentences.lua），「在候选旁显示辅助码」是 aux_hints
+//  （lua/nova_aux_hints.lua），和其他开关一起在 NovaOptions.all 里设。
 //
 
 import AppKit
@@ -36,6 +37,8 @@ extension NovaOptions {
   static let pageSizes = 1...9
   // Rime 选项名，和 lua/nova_sentences.lua 的 EXPAND_OPTION 一致。
   static let expandAltsOption = "expand_alts"
+  // Rime 选项名，和 lua/nova_aux_hints.lua 的 OPTION 一致：单字候选旁显示辅助码。
+  static let auxHintsOption = "aux_hints"
   // Rime 选项名，和 lua/nova_tree_keys.lua 的 LIST_MODE 一致：横排时为真，不显示树、直接显示候选列表。
   static let listModeOption = "list_mode"
   // 用户目录里设置面板写的 Rime 补丁，nova.schema.yaml 的 __patch 引用它（nova_settings:/patch?）。
@@ -104,6 +107,11 @@ extension NovaOptions {
   static var expandAlts: Bool {
     get { toggle(expandAltsOption) }
     set { setToggle(expandAltsOption, newValue) }
+  }
+
+  static var auxHints: Bool {
+    get { toggle(auxHintsOption) }
+    set { setToggle(auxHintsOption, newValue) }
   }
 
   static var capsShiftToChinese: Bool {
@@ -178,6 +186,7 @@ struct NovaPanelSection: View {
   @State private var pageSizeReload: DispatchWorkItem?
   @State private var pageSizeApplied = false
   @State private var expandAlts = NovaOptions.expandAlts
+  @State private var auxHints = NovaOptions.auxHints
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -256,6 +265,13 @@ struct NovaPanelSection: View {
       note(layout == NovaOptions.linearLayout
            ? "只用于堆叠（词块树），横排时所有候选已经直接列出。"
            : "打字时最后一个词直接列出备选，按数字键就能换，不用每次先按 Tab。关着时只在拿不准的词下面列出备选。")
+      Toggle("在候选旁显示辅助码", isOn: Binding(
+        get: { auxHints },
+        set: {
+          auxHints = $0
+          NovaOptions.auxHints = $0
+        }))
+      note("单字后面用小字标出它的辅助码（字形的两个字母，如「咁」是 口 + 甘 = KG）。打拼音后加大写字母就能直接选到这个字：gjK 或 gjKG 只剩「咁」。全拼、双拼都一样。")
     }
   }
 

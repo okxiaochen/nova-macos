@@ -833,8 +833,38 @@ static void TestLayoutHideLetters() {
   }
 }
 
+// 辅助码（prop_aux_hints）：备选的字后面接上 \x1E 和辅助码，排版时拆开、辅助码画成小字；词块本身不加。
+static void TestAuxHints() {
+  const std::string tree = Line("0f", 0, 2, "zo", std::string("做") + US + "81", {std::string("坐") + US + "3", "左", "作业"});
+  const char* texts[] = {"做"};
+  NovaUIAssembleInput in = {};
+  in.input = "zo";
+  in.prop_tree = tree.c_str();
+  in.num_candidates = 1;
+  in.count = 1;
+  in.texts = texts;
+  in.preedit = "做";
+  in.sel_location = -1;
+  in.prop_aux_hints = "做\tRG\n坐\tTC\n左\tGU\n";
+  Assembled a(in);
+  CHECK(a.v->block_count == 1);
+  CHECK_STR(a.v->blocks[0].word.text, "做");
+  CHECK_STR(a.v->blocks[0].alts[0].text, "坐\x1ETC");
+  CHECK(a.v->blocks[0].alts[0].has_share && a.v->blocks[0].alts[0].share == 3);
+  CHECK_STR(a.v->blocks[0].alts[1].text, "左\x1EGU");
+  CHECK_STR(a.v->blocks[0].alts[2].text, "作业");
+  Laid L(*a.v, 15, false, false, 800, false);
+  CHECK(L.Run("坐") != nullptr && L.Run("TC") != nullptr && L.Run("GU") != nullptr);
+  CHECK(L.Run("坐\x1ETC") == nullptr && L.Run("RG") == nullptr);
+  CHECK(L.Run("TC")->x > L.Run("坐")->x);
+  in.prop_aux_hints = nullptr;  // 关着时原样
+  Assembled b(in);
+  CHECK_STR(b.v->blocks[0].alts[0].text, "坐");
+}
+
 int main() {
   TestParse();
+  TestAuxHints();
   TestPalette();
   TestAssemble();
   TestLayoutStatusAndEmpty();

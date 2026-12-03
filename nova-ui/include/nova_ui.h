@@ -172,6 +172,9 @@ typedef struct {
   /* 列表模式（Rime 选项 list_mode，设置里候选布局选「横排」）：不显示树，一直显示普通候选列表。
    * 放在最后、0 为关，旧代码不受影响。 */
   int list_mode;
+  /* 属性 nova_aux_hints（lua/nova_aux_hints.lua，设置里打开「在候选旁显示辅助码」时才有）：
+   * 每行 `字<Tab>辅助码`。树上备选的文字对得上时，辅助码用小字画在字的右边。没有传 NULL。放在最后。 */
+  const char* prop_aux_hints;
 } NovaUIAssembleInput;
 
 typedef struct NovaUIContentHandle NovaUIContentHandle;
