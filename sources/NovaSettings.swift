@@ -165,7 +165,7 @@ struct NovaSettingsView: View {
       LayoutTab().tabItem { Text("输入方式") }.tag(Tab.layout)
       OptionsTab().tabItem { Text("选项") }.tag(Tab.options)
       NovaAppearanceTab().tabItem { Text("外观") }.tag(Tab.appearance)
-      NovaPhrasesTab().tabItem { Text("短语") }.tag(Tab.phrases)
+      NovaUserDictTab().tabItem { Text("用户词库") }.tag(Tab.phrases)
       HelpTab().tabItem { Text("使用说明") }.tag(Tab.help)
       AdvancedTab().tabItem { Text("高级") }.tag(Tab.advanced)
     }
@@ -420,23 +420,110 @@ enum NovaPhrases {
   }
 }
 
-struct NovaPhrasesTab: View {
+extension NovaPhrases {
+  // 英文词组的编码：去掉空格和标点，只留小写字母（import wizard → importwizard）。中文内容得不到编码，返回空。
+  static func code(for text: String) -> String {
+    text.lowercased().filter { ("a"..."z").contains($0) }
+  }
+}
+
+// MARK: - 学过的词
+
+// 用户目录的 nova_picked.txt（lua/nova_picked.lua 记）：用户在词块或列表里改选过的词（每行一个词）和单字
+// （`编码<Tab>字`，编码是内部的自然码双拼）。后记的在后面，最多 5000 条。整句里同样编码的块优先用最近选的。
+// 这里只列出和删除。删的时候重读文件再写，Lua 那边改之前也会重读，两边不会互相覆盖。
+enum NovaPicked {
+  struct Item: Identifiable, Hashable {
+    let line: String
+    var id: String { line }
+    var text: String { line.split(separator: "\t").last.map(String.init) ?? line }
+    var code: String? { line.contains("\t") ? line.split(separator: "\t").first.map(String.init) : nil }
+  }
+
+  static var url: URL { SquirrelApp.userDir.appending(component: "nova_picked.txt") }
+
+  private static func lines() -> [String] {
+    guard let content = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+    return content.split(omittingEmptySubsequences: true, whereSeparator: { $0 == "\n" || $0 == "\r" }).map(String.init)
+  }
+
+  // 最近选的在前。
+  static func load() -> [Item] { lines().reversed().map(Item.init) }
+
+  static func remove(_ removed: Set<String>) throws {
+    let kept = lines().filter { !removed.contains($0) }
+    try (kept.isEmpty ? "" : kept.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+  }
+}
+
+// MARK: - 用户词库页
+
+struct NovaUserDictTab: View {
+  enum Pane: Hashable { case added, learned }
+  @State var pane = Pane.added
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Picker("", selection: $pane) {
+        Text("我加的词").tag(Pane.added)
+        Text("学过的词").tag(Pane.learned)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(width: 240)
+      switch pane {
+      case .added: NovaPhrasesPane()
+      case .learned: NovaPickedPane()
+      }
+    }
+    .padding(8)
+  }
+}
+
+private struct NovaPhrasesPane: View {
   @State private var entries = [NovaPhrases.Entry]()
   @State private var others = [String]()
   @State private var saved = [NovaPhrases.Entry]()
   @State private var message = ""
   @State private var loaded = false
+  // 快速添加：编码跟着内容自动生成，用户改过编码就不再跟。
+  @State private var newText = ""
+  @State private var newCode = ""
+  @State private var codeEdited = false
 
   private var dirty: Bool { entries.map { [$0.text, $0.code] } != saved.map { [$0.text, $0.code] } }
   private var invalidCount: Int { entries.filter { !$0.valid && !($0.text.isEmpty && $0.code.isEmpty) }.count }
+  private var newEntry: NovaPhrases.Entry { .init(text: newText.trimmingCharacters(in: .whitespaces), code: newCode) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("打出编码就把内容排在第一位，空格上屏。适合常用的英文单词、邮箱、地址、签名等。编码只能用小写字母，整段输入正好等于编码时才出现，后面照常是拼音的候选。")
+      Text("打出编码（就是你按的字母），内容排在候选第一位，空格上屏。英文词组只填内容，编码自动生成：import wizard 的编码是 importwizard，连着打完这串字母就出来，大小写和空格照内容上屏。中文词、邮箱、地址这类要自己填编码（小写字母），比如 wdgs。")
         .fixedSize(horizontal: false, vertical: true).foregroundColor(.secondary)
       HStack {
+        TextField("添加词组，比如 import wizard", text: Binding(
+          get: { newText },
+          set: {
+            newText = $0
+            if !codeEdited { newCode = NovaPhrases.code(for: $0) }
+          }))
+          .textFieldStyle(.roundedBorder)
+          .onSubmit(add)
+        TextField("编码", text: Binding(
+          get: { newCode },
+          set: {
+            newCode = $0
+            codeEdited = !$0.isEmpty && $0 != NovaPhrases.code(for: newText)
+          }))
+          .textFieldStyle(.roundedBorder)
+          .frame(width: 140)
+          .foregroundColor(newCode.isEmpty || newEntry.codeValid ? .primary : .red)
+          .onSubmit(add)
+        Button("添加", action: add).disabled(!newEntry.valid)
+      }
+      Divider()
+      HStack {
         Text("内容").frame(maxWidth: .infinity, alignment: .leading)
-        Text("编码").frame(width: 120, alignment: .leading)
+        Text("编码").frame(width: 140, alignment: .leading)
         Spacer().frame(width: 24)
       }
       .font(.callout).foregroundColor(.secondary)
@@ -444,12 +531,12 @@ struct NovaPhrasesTab: View {
         VStack(spacing: 6) {
           ForEach($entries) { $entry in
             HStack {
-              TextField("比如 keyboard", text: $entry.text)
+              TextField("内容", text: $entry.text)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: .infinity)
-              TextField("比如 jp", text: $entry.code)
+              TextField("编码", text: $entry.code)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 120)
+                .frame(width: 140)
                 .foregroundColor(entry.code.isEmpty || entry.codeValid ? .primary : .red)
               Button {
                 entries.removeAll { $0.id == entry.id }
@@ -462,7 +549,7 @@ struct NovaPhrasesTab: View {
             }
           }
           if entries.isEmpty {
-            Text("还没有短语。点「添加」新建一条。").foregroundColor(.secondary)
+            Text("还没有加过词。在上面填好点「添加」。").foregroundColor(.secondary)
               .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
           }
         }
@@ -473,15 +560,23 @@ struct NovaPhrasesTab: View {
           .font(.callout).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
-        Button("添加") { entries.append(.init(text: "", code: "")) }
-        Button("保存") { save() }.keyboardShortcut("s", modifiers: .command).disabled(!dirty)
+        Button("保存修改") { save() }.keyboardShortcut("s", modifiers: .command).disabled(!dirty)
         Button("还原") { reload() }.disabled(!dirty)
         Spacer()
         Text(dirty ? "有改动未保存" : message).font(.callout).foregroundColor(.secondary)
       }
     }
-    .padding(8)
     .onAppear { if !loaded { reload(); loaded = true } }
+  }
+
+  // 快速添加直接存盘：不用再点保存。列表里没保存的改动一起存。
+  private func add() {
+    guard newEntry.valid else { return }
+    entries.append(newEntry)
+    newText = ""
+    newCode = ""
+    codeEdited = false
+    save()
   }
 
   private func reload() {
@@ -504,6 +599,69 @@ struct NovaPhrasesTab: View {
   }
 }
 
+private struct NovaPickedPane: View {
+  @State private var items = [NovaPicked.Item]()
+  @State private var query = ""
+  @State private var message = ""
+  @State private var loaded = false
+
+  private var shown: [NovaPicked.Item] {
+    let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+    return q.isEmpty ? items : items.filter { $0.text.lowercased().contains(q) || ($0.code ?? "").hasPrefix(q) }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("你在词块或候选列表里改选过的词和字。下次打同样的拼音，整句里直接用最近选的写法。删掉一条，就照词库原来的排序。单字后面的字母是它的编码（内部按自然码双拼记）。")
+        .fixedSize(horizontal: false, vertical: true).foregroundColor(.secondary)
+      HStack {
+        TextField("搜索", text: $query).textFieldStyle(.roundedBorder).frame(width: 220)
+        Spacer()
+        Text("共 \(items.count) 条").font(.callout).foregroundColor(.secondary)
+        Button("刷新") { reload() }
+      }
+      // List 只画看得见的行，几千条也不卡。
+      List(shown) { item in
+        HStack {
+          Text(item.text)
+          if let code = item.code { Text(code).font(.callout).foregroundColor(.secondary) }
+          Spacer()
+          Button {
+            remove(item)
+          } label: {
+            Image(systemName: "minus.circle")
+          }
+          .buttonStyle(.borderless)
+          .help("删掉，不再优先")
+        }
+      }
+      .overlay {
+        if shown.isEmpty {
+          Text(items.isEmpty ? "还没有学过的词。打字时在词块或列表里改选一个词，它就会出现在这里。" : "没有找到")
+            .foregroundColor(.secondary).padding()
+        }
+      }
+      if !message.isEmpty { Text(message).font(.callout).foregroundColor(.secondary) }
+    }
+    .onAppear { if !loaded { reload(); loaded = true } }
+  }
+
+  private func reload() {
+    items = NovaPicked.load()
+    message = ""
+  }
+
+  private func remove(_ item: NovaPicked.Item) {
+    do {
+      try NovaPicked.remove([item.line])
+      items.removeAll { $0 == item }
+      message = "已删掉「\(item.text)」，打字时几秒内生效"
+    } catch {
+      message = "删除失败：\(error.localizedDescription)"
+    }
+  }
+}
+
 private struct AdvancedTab: View {
   @State private var exporting = false
   @State private var exportMessage = ""
@@ -512,7 +670,7 @@ private struct AdvancedTab: View {
     VStack(alignment: .leading, spacing: 16) {
       GroupBox("自定义") {
         VStack(alignment: .leading, spacing: 8) {
-          Text("设置文件夹里的 nova.custom.yaml 可以覆盖方案的任何设置，改完点「重新加载设置」。自定义短语在「短语」页里编辑（文件是 nova_phrases.txt）。")
+          Text("设置文件夹里的 nova.custom.yaml 可以覆盖方案的任何设置，改完点「重新加载设置」。自己加的词和学过的词在「用户词库」页里（文件是 nova_phrases.txt、nova_picked.txt）。")
             .fixedSize(horizontal: false, vertical: true).foregroundColor(.secondary)
           HStack {
             Button("打开设置文件夹") { NSWorkspace.shared.open(SquirrelApp.userDir) }

@@ -401,7 +401,8 @@ local function func(input, env)
         if not first then
             first = cand
             local tree = ctx:get_property("nova_tree") or ""
-            if chosen_in(tree) then
+            -- 自定义短语（nova_phrases，比如 import wizard）排第一时是用户自己定的，不再拼英文句子盖过它。
+            if cand.type == "nova_phrase" or chosen_in(tree) then
                 -- 用户已经在树里选过字，按中文走，不插英文。
                 yield(cand)
                 for rest in input:iter() do yield(rest) end

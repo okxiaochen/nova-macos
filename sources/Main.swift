@@ -7,6 +7,7 @@
 
 import Foundation
 import InputMethodKit
+import SwiftUI
 
 @main
 struct SquirrelApp {
@@ -65,6 +66,24 @@ struct SquirrelApp {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[4]))
           }
           panel.hide()
+          return true
+        case "--settings-preview":
+          // 开发用：把设置的「用户词库」页画成 PNG。args[2] 是 added 或 learned，args[3] 是输出路径。
+          // 读的是 SquirrelApp.userDir，可以用 `-NovaUserDir <目录>` 指到测试目录（只对这次运行有效）。
+          _ = NSApplication.shared
+          let pane: NovaUserDictTab.Pane = args[2] == "learned" ? .learned : .added
+          let host = NSHostingView(rootView: NovaUserDictTab(pane: pane).frame(width: 568, height: 500).padding(16))
+          let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 532), styleMask: [.titled], backing: .buffered, defer: false)
+          window.appearance = NSAppearance(named: .aqua)
+          host.wantsLayer = true
+          host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+          window.contentView = host
+          window.layoutIfNeeded()
+          RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+          if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[3]))
+          }
           return true
 #endif
         case "--reload":

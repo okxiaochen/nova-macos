@@ -150,7 +150,15 @@ local function func(input, seg, env)
     -- 中英混输开着时，ok、on、of 这类英文词不出单字母符号表（ok 是 /k 的 ḱ ǩ…），让英文当首选。
     -- 这些符号仍可以用 /k 打出来。
     if #input == 2 and env.engine.context:get_option("english") and english.has(input) then symbols = {} end
-    for _, texts in ipairs({ env.phrases[input] or {}, symbols }) do
+    -- 全拼、别家双拼时 input 是换算后的自然码（importwizard → miporVtlzarVdV），用户打的字母在 nova_qp_raw
+    -- （lua/nova_quanpin.lua）。段盖满整个输入时用它来对编码，这样英文词组（import wizard）在哪种打法下都能出。
+    local phrases = env.phrases[input]
+    local context = env.engine.context
+    if not phrases and seg.start == 0 and seg._end == #context.input then
+        local raw = (context:get_property("nova_qp_raw") or ""):gsub("[^%a]", ""):lower()
+        if raw ~= "" then phrases = env.phrases[raw] end
+    end
+    for _, texts in ipairs({ phrases or {}, symbols }) do
         for _, text in ipairs(texts) do
             local cand = Candidate("nova_phrase", seg.start, seg._end, text, "")
             -- 排在拼音整句前面：候选先比覆盖的长度，再比 quality。
