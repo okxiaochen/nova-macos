@@ -223,6 +223,57 @@ end
 local QUERY_LIMIT = 120  -- 用到的最深处是翻页 PAGE_LIMIT * 3 = 108；150 句实测与 300 输出一致
 local RAW_LIMIT = 4000
 
+-- 生僻字能不能显示：CJK 扩展 B 区起（U+20000 以后）只有一部分字有字体，没有的在面板里画成带问号的方框，
+-- 选了上屏也是方框。能显示的码位由 app 按本机字体算好，写在用户目录的 nova_glyphs.txt
+-- （sources/NovaTheme.swift 的 NovaGlyphs），每行一段十六进制区间 `20000-2A6DF`。装了字体会重写，
+-- 这里隔一会儿重读。文件还没有时（app 刚装、还没算完）U+20000 以后的字一律不出。
+local GLYPH_FILE = "nova_glyphs.txt"
+local GLYPH_CHECK_SECONDS = 10
+local glyphs = { starts = {}, ends = {} }
+
+local function load_glyphs()
+    local now = os.time()
+    if glyphs.checked and now - glyphs.checked < GLYPH_CHECK_SECONDS then return end
+    glyphs.checked = now
+    local file = io.open(rime_api.get_user_data_dir() .. "/" .. GLYPH_FILE, "r")
+    local data = file and file:read("a") or ""
+    if file then file:close() end
+    if data == glyphs.content then return end
+    local starts, ends = {}, {}
+    for first, last in data:gmatch("(%x+)%-(%x+)") do
+        starts[#starts + 1] = tonumber(first, 16)
+        ends[#ends + 1] = tonumber(last, 16)
+    end
+    glyphs = { starts = starts, ends = ends, content = data, checked = now }
+end
+
+local function glyph_covered(code)
+    local starts, ends = glyphs.starts, glyphs.ends
+    local lo, hi = 1, #starts
+    while lo <= hi do
+        local mid = (lo + hi) // 2
+        if code < starts[mid] then
+            hi = mid - 1
+        elseif code > ends[mid] then
+            lo = mid + 1
+        else
+            return true
+        end
+    end
+    return false
+end
+
+-- U+20000 起的 UTF-8 首字节是 F0 且第二字节 ≥ A0，或首字节 F1–F4。常用字走第一行就返回。
+local function displayable(text)
+    if not (text:find("\xF0[\xA0-\xBF]") or text:find("[\xF1-\xF4]")) then return true end
+    load_glyphs()
+    for seq in text:gmatch("[\xF0-\xF4][\x80-\xBF][\x80-\xBF][\x80-\xBF]") do
+        local ok, code = pcall(utf8.codepoint, seq)
+        if not ok or (code >= 0x20000 and not glyph_covered(code)) then return false end
+    end
+    return true
+end
+
 -- { {text, end, quality, 序号, nil, 是否联想补全}, ... }，序号从 1 数，整句候选也占一个。
 local function query_all(env, key)
     local list = {}
@@ -236,7 +287,7 @@ local function query_all(env, key)
             local cand = nxt(this)
             if not cand then break end
             seen = seen + 1
-            if cand.type ~= "sentence" then
+            if cand.type ~= "sentence" and displayable(cand.text) then
                 list[#list + 1] = { cand.text, cand._end, cand.quality, seen, nil, cand.type == "completion" }
             end
         end
@@ -1029,6 +1080,15 @@ local function display_key(tokens, first, last, partial)
     return table.concat(parts)
 end
 
+local function pair_code(tokens, first, last)
+    local parts = {}
+    for k = first, last do
+        if #tokens[k] ~= 2 then return nil end
+        parts[#parts + 1] = tokens[k]
+    end
+    return table.concat(parts)
+end
+
 local function serialize(env, blocks, tokens, offsets, focus, ages, cursor_syllable, partial)
     for _, block in ipairs(blocks) do measure_block(env, block, tokens) end
     pick_overview(env, blocks, tokens, offsets, partial)
@@ -1042,7 +1102,7 @@ local function serialize(env, blocks, tokens, offsets, focus, ages, cursor_sylla
         if block.uncertain then flags = flags .. "u" end
         if block.frozen then flags = flags .. "s" end
         -- 块的文字是用户改过、记进用户词库的词（nova_picked）：nova_lm_filter 不改它（nova-macos#19）。
-        if picked.has(block.text) then flags = flags .. "w" end
+        if picked.has(block.text, pair_code(tokens, block.first, block.last)) then flags = flags .. "w" end
         local from, to = offsets[block.first], offsets[block.last] + #tokens[block.last]
         flags = flags .. "a" .. (ages[from .. ":" .. to .. ":" .. block.text] or 0)
         local fields = { flags, tostring(offsets[block.first]), tostring(offsets[block.last] + #tokens[block.last]),
@@ -1202,13 +1262,29 @@ end
 -- 里面有用户这次选过的块就不动；带辅助码的也不动，那是用户在筛字。
 -- 返回这次对上的条目，每行 `边界的字节偏移:左编码:右编码`，写进 nova_bounds_used：
 -- 上屏时 nova_tree_keys 看这条边界还在不在，不在了就把它忘掉。
-local function pair_code(tokens, first, last)
-    local parts = {}
-    for k = first, last do
-        if #tokens[k] ~= 2 then return nil end
-        parts[#parts + 1] = tokens[k]
+-- 用户选过的词和字（nova_picked）优先：解码器切出的块，同一段编码下有选过的写法时换成最近选的那个。
+-- librime 的用户词刚记时权重低、上屏多了还会衰减，整句里常拼不过词库的高频词（选了「试验」，
+-- 「我们在做 uiyj」照样出「实验」）；单字根本不进用户词库。这里不看权重，选过就用，再选回去就换回去。
+-- 不动：这次输入里选过、固定的块，学到的切法，带辅助码的块（pair_code 为空），简拼。
+-- 换过的块算学到的（不标紫），文字在 nova_picked 里，serialize 打 w，nova_lm_filter 不改它。
+local function prefer_picked(env, blocks, tokens)
+    for _, block in ipairs(blocks) do
+        local code = not block.pinned and not block.learned and pair_code(tokens, block.first, block.last)
+        local count = block.last - block.first + 1
+        if code and not code:find("%u") and count <= MAX_WORD_SYLLABLES then
+            local best, best_rank = nil, picked.rank(block.text, code) or 0
+            for _, word in ipairs(raw_words(env, code).list) do
+                if word[2] == #code and not word[6] and word[1] ~= block.text and utf8.len(word[1]) == count then
+                    local rank = picked.rank(word[1], code)
+                    if rank and rank > best_rank then best, best_rank = word[1], rank end
+                end
+            end
+            if best then
+                block.text = best
+                block.learned = true
+            end
+        end
     end
-    return table.concat(parts)
 end
 
 local function apply_bounds(blocks, tokens, offsets)
@@ -1277,6 +1353,7 @@ local function build_tree(env, tokens, seg, cand, stop, partial)
     local blocks = build_blocks(env, tokens, pins, default_text, spans, redecode)
     if not blocks then return nil end
     context:set_property("nova_bounds_used", apply_bounds(blocks, tokens, offsets))
+    prefer_picked(env, blocks, tokens)
     -- 树原样保留时（输入没变、只多了半个音节）分组也不变。
     if not same_input and stop == seg._end then
         local groups = {}
@@ -1545,6 +1622,7 @@ local function func(input, env)
         -- nova_english_tr 出的英文候选只是占位，让菜单不空（菜单空时过滤器不运行）；
         -- 排在哪里由后面的 nova_english 定，这里跳过，不让它当首选出树。
         if cand.type == "english" then goto continue end
+        if not displayable(cand.text) then goto continue end
         local shown = cand
         -- 自定义短语（nova_phrases）排在第一位时不出树：面板显示普通列表，短语后面是拼音的候选。
         if first and cand.type == "nova_phrase" then tokens = nil end

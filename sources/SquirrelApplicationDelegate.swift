@@ -23,6 +23,7 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, UNUser
   func applicationWillFinishLaunching(_ notification: Notification) {
     panel = NovaPanel()
     addObservers()
+    NovaGlyphs.refresh()
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -180,6 +181,10 @@ final class SquirrelApplicationDelegate: NSObject, NSApplicationDelegate, UNUser
   func addObservers() {
     let center = NSWorkspace.shared.notificationCenter
     center.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: nil, using: workspaceWillPowerOff)
+    // 装、删字体后重算哪些生僻字能显示。
+    NotificationCenter.default.addObserver(forName: NSFont.fontSetChangedNotification, object: nil, queue: nil) { _ in
+      NovaGlyphs.refresh()
+    }
 
     let notifCenter = DistributedNotificationCenter.default()
     notifCenter.addObserver(forName: .init("NovaSquirrelReloadNotification"), object: nil, queue: nil, using: rimeNeedsReload)

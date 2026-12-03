@@ -28,6 +28,12 @@ final class NovaView: NSView {
     if layout.card {
       layout.style.color(NOVA_COLOR_CARD).setFill()
       NSBezierPath(roundedRect: bounds, xRadius: layout.cornerRadius, yRadius: layout.cornerRadius).fill()
+      // 细边框：浅色底板放在白色网页上时看不出边。用文字色的淡色，深浅主题都适用。
+      let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                              xRadius: max(layout.cornerRadius - 0.5, 0), yRadius: max(layout.cornerRadius - 0.5, 0))
+      edge.lineWidth = 1
+      layout.style.color(NOVA_COLOR_PRIMARY).withAlphaComponent(0.18).setStroke()
+      edge.stroke()
     }
     for link in layout.links {
       link.color.setFill()
@@ -292,6 +298,9 @@ private extension NovaPanel {
 
     let originY = anchor.upward ? anchor.edgeY : anchor.edgeY - layout.size.height
     setFrame(NSRect(x: anchor.left, y: originY, width: layout.size.width, height: layout.size.height), display: true)
+    // 有底板时加窗口阴影，和底色相近的页面也分得开；树没有底板，阴影会落在每个词块下，不加。
+    hasShadow = layout.card
+    if layout.card { invalidateShadow() }
     orderFront(nil)
   }
 }

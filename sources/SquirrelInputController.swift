@@ -117,6 +117,11 @@ final class SquirrelInputController: IMKInputController {
       let rimeKeycode: UInt32 = SquirrelKeycode.osxKeycodeToRime(keycode: event.keyCode, keychar: nil, shift: false, caps: false)
 
       if changes.contains(.capsLock) {
+        // 正在输入时按大写锁定：先上屏打的字母再交给 Rime。Rime 的 Caps_Lock 是 clear，会把输入清掉；
+        // 系统设置里用大写锁定切换到 ABC 时，等 deactivateServer 来上屏时输入已经没了。
+        if let input = rimeAPI.get_input(session), input.pointee != 0 {
+          commitRawInput()
+        }
         // NOTE: rime assumes XK_Caps_Lock to be sent before modifier changes,
         // while NSFlagsChanged event has the flag changed already.
         // so it is necessary to revert kLockMask.
@@ -332,13 +337,15 @@ final class SquirrelInputController: IMKInputController {
     // Nova: 全拼时 Rime 的输入是换算后的双拼码（带简拼通配符 V），用户没打过。
     // 这时上屏 nova_qp_raw，也就是用户打的拼音（lua/nova_quanpin.lua 写入，不是全拼时为空）。
     // 切到别的应用、点通知这类情况都会走到这里。
-    if session != 0 {
-      if let input = rimeAPI.get_input(session) {
-        let raw = rimeProperty("nova_qp_raw") ?? ""
-        commit(string: raw.isEmpty ? String(cString: input) : raw)
-        rimeAPI.clear_composition(session)
-      }
-    }
+    commitRawInput()
+  }
+
+  // 上屏用户打的字母（全拼时是 nova_qp_raw），清掉 Rime 的输入。
+  private func commitRawInput() {
+    guard session != 0, let input = rimeAPI.get_input(session) else { return }
+    let raw = rimeProperty("nova_qp_raw") ?? ""
+    commit(string: raw.isEmpty ? String(cString: input) : raw)
+    rimeAPI.clear_composition(session)
   }
 
   // 读 Rime 上下文的属性。没有这个属性，或者 4096 字节放不下时返回 nil。

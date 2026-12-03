@@ -154,7 +154,7 @@ local function replace_input(ctx, at, removed, text, aux)
     ctx.input = input:sub(1, at) .. text .. input:sub(at + removed + 1)
 end
 
-local learn_bounds, learn_words  -- 定义在 parse_tree 后面
+local learn_bounds, learn_words, learn_list_picks  -- 定义在 parse_tree 后面
 
 local function init(env)
     local ctx = env.engine.context
@@ -167,6 +167,10 @@ local function init(env)
         if not learned then log.error("nova_tree_keys: " .. tostring(err)) end
         learned, err = pcall(learn_words, env, c, c:get_commit_text())
         if not learned then log.error("nova_tree_keys: " .. tostring(err)) end
+        if c:get_option(LIST_MODE) then
+            learned, err = pcall(learn_list_picks, env, c)
+            if not learned then log.error("nova_tree_keys: " .. tostring(err)) end
+        end
         clear(c)
     end)
     env.update = ctx.update_notifier:connect(function(c)
@@ -358,6 +362,14 @@ function learn_words(env, ctx, text)
     local shown = table.concat(parts)
     if shown == "" or text:sub(-#shown) ~= shown then return end
     local input = ctx.input:sub(seg._start + 1, seg._end)
+    -- 选过的单字（一个音节的块）连编码记进 nova_picked：用户词库只记 2 个音节起的词，单字选了也不会往前提。
+    -- 记了以后同样编码的单字块整句里出这个字（nova_sentences 的 prefer_picked）。
+    for _, block in ipairs(blocks) do
+        if block.chosen and not block.typo then
+            local code = block_code(input, block)
+            if #code == 2 and utf8.len(block.text) == 1 then picked.put_char(code, block.text) end
+        end
+    end
     local done, i = {}, 1
     while i <= #blocks do
         if blocks[i].chosen then
@@ -402,6 +414,7 @@ local function commit_alternative(env, seg, text)
     if count >= 2 and count <= LEARN_MAX and utf8.len(text) == count and not write_word(env, code, text) then
         log.error("nova_tree_keys: 取不到辅助码，词没写进用户词库：" .. code .. " " .. text)
     end
+    if count == 1 and utf8.len(text) == 1 then picked.put_char(code, text) end
     for i = 0, seg.menu:prepare(100) - 1 do
         local cand = seg.menu:get_candidate_at(i)
         if cand and cand.text == text then
@@ -415,6 +428,58 @@ local function commit_alternative(env, seg, text)
     if not learned then log.error("nova_tree_keys: " .. tostring(err)) end
     env.engine:commit_text(text)
     ctx:clear()
+end
+
+-- 列表模式：用户在 Rime 的候选列表里选，树上没有选过的块，learn_words 记不到。上屏时看每一段选的是不是
+-- 第一个候选：不是的话，
+--   和第一个候选范围、字数都一样（选了另一条整句，不要坐 换掉 不要做）：逐字对比，换掉的单字连编码记进
+--   nova_picked，连着换掉的几个字当一个词写进用户词库；
+--   范围不一样（翻页选了开头的词「不要」、或一个字）：选的这个词或字本身记下来。
+-- 选第一个候选不记：那是解码器自己的写法。
+function learn_list_picks(env, ctx)
+    local segments = ctx.composition:toSegmentation():get_segments()
+    for _, seg in ipairs(segments) do
+        local cand = seg.selected_index > 0 and seg.menu and seg:get_selected_candidate()
+        if cand then
+            local input = ctx.input:sub(cand._start + 1, cand._end)
+            local code = block_code(input, { from = 0, to = #input })
+            local count = #code // 2
+            local chars = {}
+            for _, c in utf8.codes(cand.text) do chars[#chars + 1] = utf8.char(c) end
+            if count >= 1 and count <= LEARN_MAX and #chars == count then
+                local first = seg.menu:get_candidate_at(0)
+                local before = {}
+                if first and first._start == cand._start and first._end == cand._end then
+                    for _, c in utf8.codes(first.text) do before[#before + 1] = utf8.char(c) end
+                end
+                if #before ~= count then
+                    -- 选的就是这个词或字。
+                    if count == 1 then
+                        picked.put_char(code, cand.text)
+                    elseif not write_word(env, code, cand.text) then
+                        log.error("nova_tree_keys: 取不到辅助码，词没写进用户词库：" .. code .. " " .. cand.text)
+                    end
+                else
+                    local i = 1
+                    while i <= count do
+                        if chars[i] ~= before[i] then
+                            local j = i
+                            while j < count and chars[j + 1] ~= before[j + 1] do j = j + 1 end
+                            local run_code = code:sub(2 * i - 1, 2 * j)
+                            if i == j then
+                                picked.put_char(run_code, chars[i])
+                            else
+                                write_word(env, run_code, table.concat(chars, "", i, j))
+                            end
+                            i = j + 1
+                        else
+                            i = i + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 
 local function pin_line(input, from, to, kind, text)
@@ -758,8 +823,8 @@ local function delete_word(env, seg, blocks, focus)
             deleted = deleted + forget(env, { table.unpack(pairs, from, to) }, text)
             -- 还没记满次数的（nova_words.txt）也一起删。
             if to > from then words.remove(table.concat(pairs, "", from, to), text) end
-            -- 用户删了这个词，GPT-2 又可以改它。
-            if to > from then picked.remove(text) end
+            -- 用户删了这个词（单字也算），GPT-2 又可以改它，整句也不再优先它。
+            picked.remove(text, to == from and pairs[from] or nil)
         end
     end
     if deleted == 0 then return end

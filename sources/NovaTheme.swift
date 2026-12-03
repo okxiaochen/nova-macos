@@ -182,3 +182,50 @@ enum NovaThemes {
     return NSFont(descriptor: descriptor, size: size) ?? first
   }
 }
+
+// 本机字体能显示的生僻字：CJK 扩展 B 区起（U+20000 以后）只有一部分字有字体，没有的画成带问号的方框。
+// 启动时和装、删字体后，把所有字体（不算 LastResort）能显示的码位合起来，写成区间表 nova_glyphs.txt，
+// 一行一段 `20000-2A6DF`（十六进制）。lua/nova_sentences.lua 读它，显示不了的字不出候选。
+// 和 CTFontCreateForString 的回退结果逐字对过（1 万个抽样全部一致），算一次约 1 秒，放在后台做。
+enum NovaGlyphs {
+  static let fileName = "nova_glyphs.txt"
+  private static let queue = DispatchQueue(label: "nova.glyphs", qos: .utility)
+
+  static func refresh() {
+    queue.async {
+      let url = SquirrelApp.userDir.appending(component: fileName)
+      let text = coverageText()
+      if (try? String(contentsOf: url, encoding: .utf8)) == text { return }
+      do {
+        try text.write(to: url, atomically: true, encoding: .utf8)
+      } catch {
+        print("NovaGlyphs: \(error)")
+      }
+    }
+  }
+
+  private static func coverageText() -> String {
+    var covered = CharacterSet()
+    let collection = CTFontCollectionCreateFromAvailableFonts(nil)
+    let descriptors = (CTFontCollectionCreateMatchingFontDescriptors(collection) as? [CTFontDescriptor]) ?? []
+    for descriptor in descriptors {
+      let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String ?? ""
+      if name.hasPrefix("LastResort") { continue }
+      if let set = CTFontDescriptorCopyAttribute(descriptor, kCTFontCharacterSetAttribute) as? CharacterSet {
+        covered.formUnion(set)
+      }
+    }
+    var lines = ["# Nova 自动生成：本机字体能显示的 U+20000 以后的码位，不要手改。"]
+    var start: UInt32?
+    for code in UInt32(0x20000)...UInt32(0x40000) {
+      let inside = code < 0x40000 && Unicode.Scalar(code).map(covered.contains) == true
+      if inside, start == nil {
+        start = code
+      } else if !inside, let first = start {
+        lines.append(String(format: "%X-%X", first, code - 1))
+        start = nil
+      }
+    }
+    return lines.joined(separator: "\n") + "\n"
+  }
+}

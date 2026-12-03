@@ -86,6 +86,9 @@ engine:
     - lua_filter@*nova_english
     # 单字组词学到的词（lua/nova_pairs.lua）排第 2 位。要在 GPT-2 之后：它会重写树里的备选。
     - lua_filter@*nova_pairs_filter
+    # 列表模式（候选布局选「横排」）把开头的词提到首选后面，见 lua/nova_list_order.lua。
+    # 要在 uniquifier 之前：它只跟已经进了菜单的候选比，这里压后的整句要在它前面排好。
+    - lua_filter@*nova_list_order
     - uniquifier
     # 全拼、别家双拼时把候选的 preedit 换回打的字母（nova-windows#9），要在最后。
     - lua_filter@*nova_raw_preedit
