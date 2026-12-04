@@ -293,7 +293,10 @@ private func notificationHandler(contextObject: UnsafeMutableRawPointer?, sessio
     } else {
       String(messageValue![messageValue!.index(after: messageValue!.startIndex)...])
     }
-    if let optionName = optionName {
+    // 只报按键切的开关。输入方式（小鹤等）、列表模式、模糊音这些是 Nova 给每个新会话设的（applyNovaOptions），
+    // 每切到一个新窗口都会设一次，报出来就是莫名其妙弹「小鹤」。
+    let announced: Set<String> = ["ascii_mode", "full_shape", "ascii_punct"]
+    if let optionName = optionName, announced.contains(optionName) {
       optionName.withCString { name in
         let stateLabelLong = delegate.rimeAPI.get_state_label_abbreviated(sessionId, name, state, false)
         let stateLabelShort = delegate.rimeAPI.get_state_label_abbreviated(sessionId, name, state, true)
