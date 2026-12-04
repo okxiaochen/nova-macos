@@ -29,6 +29,7 @@ extension NovaOptions {
   private static let candidateListLayoutKey = "NovaCandidateListLayout"
   private static let pageSizeKey = "NovaPageSize"
   private static let capsShiftKey = "NovaCapsShiftToChinese"
+  private static let shiftSwitchKey = "NovaShiftNoSwitch"
 
   // style/candidate_list_layout 的两个值。
   static let stackedLayout = "stacked"
@@ -114,6 +115,12 @@ extension NovaOptions {
     set { setToggle(auxHintsOption, newValue) }
   }
 
+  // 单按 Shift 切换中英（默认开）。存的是「关掉」，没设过就是开。关掉后 Shift 只用来打大写和符号。
+  static var shiftSwitchesMode: Bool {
+    get { !UserDefaults.standard.bool(forKey: shiftSwitchKey) }
+    set { UserDefaults.standard.set(!newValue, forKey: shiftSwitchKey) }
+  }
+
   static var capsShiftToChinese: Bool {
     get { UserDefaults.standard.bool(forKey: capsShiftKey) }
     set { UserDefaults.standard.set(newValue, forKey: capsShiftKey) }
@@ -152,6 +159,7 @@ struct NovaFrontendSection: View {
   @State private var inlineCandidate = NovaOptions.inlineCandidate
     ?? (NSApp.squirrelAppDelegate.panel?.inlineCandidate ?? false)
   @State private var capsShift = NovaOptions.capsShiftToChinese
+  @State private var shiftSwitch = NovaOptions.shiftSwitchesMode
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -162,6 +170,14 @@ struct NovaFrontendSection: View {
           inlineCandidate = $0
           NovaOptions.inlineCandidate = $0
         }))
+      Toggle("单按 Shift 切换中英文", isOn: Binding(
+        get: { shiftSwitch },
+        set: {
+          shiftSwitch = $0
+          NovaOptions.shiftSwitchesMode = $0
+        }))
+      Text("关掉后单按 Shift 不再切换，Shift 只用来打大写字母和符号。切换中英文可以用大写锁定（系统设置里没让它切换输入法时），或者切到别的输入法。")
+        .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
       Toggle("大写锁定时单按 Shift：关掉大写锁定，切回中文", isOn: Binding(
         get: { capsShift },
         set: {

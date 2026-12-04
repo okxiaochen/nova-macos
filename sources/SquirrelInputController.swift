@@ -84,7 +84,10 @@ final class SquirrelInputController: IMKInputController {
       // 右 Shift 仍交给 ascii_composer 的 commit_text，长按超过 500ms 也不切换。
       let shiftDown = modifiers.contains(.shift)
       let shiftWasDown = lastModifiers.contains(.shift)
-      if event.keyCode == 56 && shiftDown != shiftWasDown {
+      // 设置里关了「单按 Shift 切换中英文」：Shift 的按下、松开都不交给 Rime（ascii_composer 靠单按 Shift
+      // 的松开来切换）。打大写字母时按键事件自己带着 Shift，不受影响。
+      let shiftSwitches = NovaOptions.shiftSwitchesMode
+      if shiftSwitches && event.keyCode == 56 && shiftDown != shiftWasDown {
         if shiftDown {
           if canCommitRawOnLeftShift {
             leftShiftTime = Date()
@@ -142,6 +145,7 @@ final class SquirrelInputController: IMKInputController {
       // sometimes release event is delayed to next modifier keydown.
       var buffer = [(keycode: UInt32, modifier: UInt32)]()
       for flag in [NSEvent.ModifierFlags.shift, .control, .option, .command] where changes.contains(flag) {
+        if flag == .shift && !shiftSwitches { continue }
         if modifiers.contains(flag) { // New modifier
           buffer.append((keycode: rimeKeycode, modifier: rimeModifiers))
         } else { // Release
