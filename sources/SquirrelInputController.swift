@@ -35,6 +35,9 @@ final class SquirrelInputController: IMKInputController {
   private var leftShiftUsed = false
   // 大写锁定开着时单按 Shift 关大写、切中文（设置里打开，NovaCapsShift.swift）。
   private var capsShiftTap = CapsShiftTap()
+  // 英文状态是大写锁定键切的（Rime 的 ascii_composer 把 Caps_Lock 当成中英切换）。系统设置里「用大写锁定切换输入法」时，
+  // 短按切到 ABC，Nova 也收到这一下、自己切成了英文；切回来时大写锁定并没开着，见 activateServer。
+  private var asciiByCapsLock = false
 
   // swiftlint:disable:next cyclomatic_complexity
   override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -102,6 +105,7 @@ final class SquirrelInputController: IMKInputController {
               rimeAPI.clear_composition(session)
             }
             rimeAPI.set_option(session, "ascii_mode", true)
+            asciiByCapsLock = false
             rimeUpdate()
           }
           return true
@@ -126,8 +130,13 @@ final class SquirrelInputController: IMKInputController {
         // while NSFlagsChanged event has the flag changed already.
         // so it is necessary to revert kLockMask.
         rimeModifiers ^= kLockMask.rawValue
+        let asciiBefore = rimeAPI.get_option(session, "ascii_mode")
         _ = processKey(rimeKeycode, modifiers: rimeModifiers)
+        let asciiAfter = rimeAPI.get_option(session, "ascii_mode")
+        if asciiAfter != asciiBefore { asciiByCapsLock = asciiAfter }
       }
+      // Shift 等键切的英文（右 Shift 在 Rime 里切）是用户要的，切回来时不改。
+      let asciiBeforeModifiers = rimeAPI.get_option(session, "ascii_mode")
 
       // Need to process release before modifier down. Because
       // sometimes release event is delayed to next modifier keydown.
@@ -141,6 +150,9 @@ final class SquirrelInputController: IMKInputController {
       }
       for (keycode, modifier) in buffer {
         _ = processKey(keycode, modifiers: modifier)
+      }
+      if rimeAPI.get_option(session, "ascii_mode") != asciiBeforeModifiers {
+        asciiByCapsLock = false
       }
 
       lastModifiers = modifiers
@@ -241,6 +253,13 @@ final class SquirrelInputController: IMKInputController {
       client?.overrideKeyboard(withKeyboardNamed: keyboardLayout)
     }
     preedit = ""
+    // 大写锁定切走又切回来：大写锁定没开着，英文是那一下误切的，回到中文。
+    if asciiByCapsLock && session != 0 && !NSEvent.modifierFlags.contains(.capsLock) {
+      asciiByCapsLock = false
+      if rimeAPI.get_option(session, "ascii_mode") {
+        rimeAPI.set_option(session, "ascii_mode", false)
+      }
+    }
     // 第一次切到 Nova：打开设置面板先选输入方式。
     if !NovaOptions.layoutChosen && !Self.welcomeShown {
       Self.welcomeShown = true
