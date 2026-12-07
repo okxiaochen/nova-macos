@@ -129,14 +129,19 @@ final class SquirrelInputController: IMKInputController {
         if let input = rimeAPI.get_input(session), input.pointee != 0 {
           commitRawInput()
         }
-        // NOTE: rime assumes XK_Caps_Lock to be sent before modifier changes,
-        // while NSFlagsChanged event has the flag changed already.
-        // so it is necessary to revert kLockMask.
-        rimeModifiers ^= kLockMask.rawValue
-        let asciiBefore = rimeAPI.get_option(session, "ascii_mode")
-        _ = processKey(rimeKeycode, modifiers: rimeModifiers)
-        let asciiAfter = rimeAPI.get_option(session, "ascii_mode")
-        if asciiAfter != asciiBefore { asciiByCapsLock = asciiAfter }
+        // 系统设置里让大写锁定切换输入法时，这一下是系统在切输入法，不交给 Rime：Nova 自己不切中英，
+        // 也就不会弹「英」。真的长按开了大写锁定时 ascii_composer 的 good_old_caps_lock 让字母直接上屏
+        // 成大写，关掉大写锁定就回中文，不用改 ascii_mode。
+        if !NovaCapsLock.systemSwitchesInputSource {
+          // NOTE: rime assumes XK_Caps_Lock to be sent before modifier changes,
+          // while NSFlagsChanged event has the flag changed already.
+          // so it is necessary to revert kLockMask.
+          rimeModifiers ^= kLockMask.rawValue
+          let asciiBefore = rimeAPI.get_option(session, "ascii_mode")
+          _ = processKey(rimeKeycode, modifiers: rimeModifiers)
+          let asciiAfter = rimeAPI.get_option(session, "ascii_mode")
+          if asciiAfter != asciiBefore { asciiByCapsLock = asciiAfter }
+        }
       }
       // Shift 等键切的英文（右 Shift 在 Rime 里切）是用户要的，切回来时不改。
       let asciiBeforeModifiers = rimeAPI.get_option(session, "ascii_mode")

@@ -83,6 +83,13 @@ struct CapsShiftTap {
 enum NovaCapsLock {
   private static var connection: io_connect_t = 0
 
+  // 系统设置 → 键盘 → 输入法里的「用大写锁定键切换输入法」（NSGlobalDomain 的 TISRomanSwitchState，
+  // 勾上存 1）。开着时按大写锁定是系统在切输入法，Nova 不该再自己切一次中英；取不到（从没设过）
+  // 当成没勾，保持 Rime 原来「大写锁定切中英」的行为。
+  static var systemSwitchesInputSource: Bool {
+    (UserDefaults.standard.object(forKey: "TISRomanSwitchState") as? NSNumber)?.boolValue ?? false
+  }
+
   private static func connect() -> io_connect_t? {
     if connection != 0 { return connection }
     let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
