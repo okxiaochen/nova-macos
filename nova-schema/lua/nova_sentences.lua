@@ -1659,11 +1659,11 @@ local function func(input, env)
                     log.error("nova_sentences: " .. tostring(result))
                 end
             end
-            -- 非全拼只打了一个字母：还没有词块，面板不显示，输入框里也只留这个字母。
+            -- 非全拼只打了一个字母：还没有词块，不画树，面板显示普通候选列表（w 出 为 握 万 问），
+            -- 空格上屏第一个、数字键直接选，和常见输入法一样。树是空的，nova_tree_keys 把这些键交给 Rime。
             -- 全拼的单字母已经是待定 token，会正常出候选。
             if tokens and #tokens == 0 and not typo then
-                tree = "\n"
-                shown = Candidate("raw", seg._start, seg._end, pending, "")
+                tree = ""
             end
             if typo and not has_aux(typo.code) then
                 local full = context:get_property("nova_fix_full") == context.input
