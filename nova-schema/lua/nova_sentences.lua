@@ -1273,13 +1273,19 @@ local function prefer_picked(env, blocks, tokens)
         local count = block.last - block.first + 1
         if code and not code:find("%u") and count <= MAX_WORD_SYLLABLES then
             local best, best_rank = nil, picked.rank(block.text, code) or 0
+            local picked_count = best_rank > 0 and 1 or 0
             for _, word in ipairs(raw_words(env, code).list) do
                 if word[2] == #code and not word[6] and word[1] ~= block.text and utf8.len(word[1]) == count then
                     local rank = picked.rank(word[1], code)
-                    if rank and rank > best_rank then best, best_rank = word[1], rank end
+                    if rank then
+                        picked_count = picked_count + 1
+                        if rank > best_rank then best, best_rank = word[1], rank end
+                    end
                 end
             end
-            if best then
+            -- 单字两个写法都选过（「把」和「吧」都选过 ba）时不再换：谁最近就顶谁会让首选每用一次翻一次面，
+            -- 每次都得重新找字。这时顺序交给词库和 GPT-2 的上下文，要指定哪个字就加辅助码（baF、baK）。
+            if best and (count > 1 or picked_count < 2) then
                 block.text = best
                 block.learned = true
             end
